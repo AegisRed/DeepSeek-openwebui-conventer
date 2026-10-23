@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>DeepSeek → Open WebUI · Chat Migration Studio</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-symbol"><span>↗</span><span>↙</span></div>
+        <div class="brand-name">DeepSeek <span class="brand-arrow">→</span> <strong>Open WebUI</strong>
+          <small>CHAT MIGRATION STUDIO</small>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="local-pill"><span class="status-dot"></span><span data-i18n="local">100% local</span></span>
+        <button id="languageToggle" class="language-button" type="button">RU</button>
+        <a class="github-link" href="https://github.com/AegisRed/DeepSeek-openwebui-conventer" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">GitHub ↗</a>
+      </div>
+    </header>
+
+    <main>
+      <section class="intro">
+        <div class="eyebrow"><span class="eyebrow-line"></span><span data-i18n="eyebrow">THE CONVERSATION MIGRATOR</span></div>
+        <h1 data-i18n="headline">Your conversations.<br><span>Your next workspace.</span></h1>
+        <p data-i18n="subhead">Move the chats that matter from DeepSeek to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.</p>
+      </section>
+
+      <section class="source-panel glass" aria-label="Source file">
+        <div class="section-heading"><span class="number">01</span><div><h2 data-i18n="sourceTitle">Load your DeepSeek archive</h2><p data-i18n="sourceHint">Choose conversations.json or the original ZIP archive.</p></div></div>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a DeepSeek export file">
+          <div class="upload-icon">⇧</div>
+          <div class="drop-copy"><strong data-i18n="dropTitle">Drop your export here</strong><span data-i18n="dropSubtitle">or click to browse · JSON / ZIP · up to 128 MiB</span></div>
+          <button id="browseButton" type="button" class="outline-button" data-i18n="chooseFile">Choose file</button>
+          <input id="fileInput" type="file" accept=".json,.zip,application/json,application/zip" hidden>
+        </div>
+        <div class="source-footer"><div id="fileStatus" class="file-status"><span class="small-dot"></span><span data-i18n="waiting">Waiting for an archive</span></div><span class="privacy-note">◈ <span data-i18n="privacy">Processed on localhost. Never uploaded to a cloud.</span></span></div>
+      </section>
+
+      <section id="workspace" class="workspace hidden" aria-label="Conversation selection">
+        <div class="workspace-heading"><div class="section-heading"><span class="number">02</span><div><h2 data-i18n="chooseTitle">Choose your conversations</h2><p data-i18n="chooseHint">Pick entire chats, inspect the messages, and select their active branches.</p></div></div><div id="summaryPill" class="summary-pill"></div></div>
+        <div class="stats" id="stats"></div>
+        <div class="columns">
+          <div class="chat-browser glass">
+            <div class="panel-title-row"><h3 data-i18n="conversations">Conversations</h3><span id="selectedCount" class="count-chip">0 selected</span></div>
+            <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="searchInput" type="search" data-i18n-placeholder="search" placeholder="Search conversations..."></div>
+            <div class="list-tools"><button id="selectVisible" type="button" data-i18n="selectVisible">Select visible</button><button id="clearSelection" type="button" data-i18n="clear">Clear</button><label><span data-i18n="sort">Sort</span><select id="sortSelect"><option value="recent" data-i18n="recent">Recent</option><option value="oldest" data-i18n="oldest">Oldest</option><option value="title" data-i18n="titleSort">Title</option></select></label></div>
+            <div id="chatList" class="chat-list"></div>
+          </div>
+          <div class="preview glass">
+            <div class="panel-title-row"><div><div class="preview-kicker" data-i18n="previewLabel">CONVERSATION PREVIEW</div><h3 id="previewTitle" data-i18n="pickPreview">Select a chat to preview</h3></div><span id="previewCount" class="count-chip"></span></div>
+            <div id="branchControls" class="branch-controls hidden"><label for="branchSelect" data-i18n="branch">Active branch</label><select id="branchSelect"></select><div class="branch-hint" data-i18n="branchHint">All branches are preserved. This chooses the one Open WebUI opens first.</div></div>
+            <div id="warningBox" class="warning-box hidden"></div>
+            <div id="previewMessages" class="preview-messages"><div class="empty-preview"><span>◇</span><p data-i18n="emptyPreview">A little curiosity? Choose a conversation on the left.</p></div></div>
+          </div>
+        </div>
+
+        <section class="export-panel glass">
+          <div class="section-heading"><span class="number">03</span><div><h2 data-i18n="exportTitle">Ready for Open WebUI</h2><p data-i18n="exportHint">One compatible JSON file with every selected conversation.</p></div></div>
+          <div class="export-settings">
+            <label class="setting"><input id="includeThinking" type="checkbox" checked><span class="checkbox-box"></span><span><strong data-i18n="reasoning">Preserve reasoning</strong><small data-i18n="reasoningHint">Include DeepSeek THINK blocks</small></span></label>
+            <label class="setting"><input id="includeSources" type="checkbox" checked><span class="checkbox-box"></span><span><strong data-i18n="sources">Keep web references</strong><small data-i18n="sourcesHint">Include URLs from search results</small></span></label>
+            <label class="model-field"><span data-i18n="modelLabel">Model override (optional)</span><input id="modelOverride" type="text" maxlength="100" placeholder="e.g. deepseek-r1" data-i18n-placeholder="modelPlaceholder"></label>
+          </div>
+          <div class="export-footer"><p id="exportSummary"></p><button id="exportButton" class="primary-button" type="button"><span data-i18n="exportButton">Export selected chats</span><span class="button-arrow">↗</span></button></div>
+        </section>
+      </section>
+    </main>
+
+    <footer><span data-i18n="footer">A tiny bridge between two worlds. Your data stays yours.</span><span>Made for the community · v0.1.0</span></footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
