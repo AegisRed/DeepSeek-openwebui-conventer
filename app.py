@@ -13,10 +13,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from converter import (
-    MAX_INPUT_BYTES,
+    MAX_UPLOAD_BYTES,
+    catalog_summaries,
     ConversionError,
     export_chats,
-    load_export_bytes,
+    load_chat_catalog,
     summarize_chat,
 )
 
@@ -91,13 +92,15 @@ class ConverterHandler(BaseHTTPRequestHandler):
             return self._send(payload, content_type=mimetypes.guess_type(file.name)[0] or "text/plain")
         if path == "/api/chats":
             with self.server.lock:
-                return self._json({"chats": [summarize_chat(chat, i) for i, chat in enumerate(self.server.chats)]})
+                return self._json({"chats": catalog_summaries(self.server.chats)})
         if path == "/api/preview":
             query = parse_qs(urlsplit(self.path).query)
             try:
                 index = int(query["index"][0])
                 leaf = query.get("leaf", [None])[0]
                 with self.server.lock:
+                    if not 0 <= index < len(self.server.chats):
+                        raise ConversionError("Invalid chat index.")
                     chat = self.server.chats[index]
                     if leaf and leaf not in chat.messages:
                         raise ConversionError("Selected branch not found.")
@@ -107,8 +110,11 @@ class ConverterHandler(BaseHTTPRequestHandler):
                             "model": m.model, "source_id": m.source_id}
                            for m in path_messages[-180:]]
                 return self._json({"title": chat.title, "messages": preview,
-                                   "total": len(path_messages), "truncated": len(path_messages) > 180})
-            except (ValueError, KeyError, IndexError, ConversionError):
+                                   "total": len(path_messages), "truncated": len(path_messages) > 180,
+                                   "chat": summarize_chat(chat, index)})
+            except ConversionError as exc:
+                return self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            except (ValueError, KeyError, IndexError):
                 return self._error(HTTPStatus.BAD_REQUEST, "Invalid chat or branch.")
         self._error(HTTPStatus.NOT_FOUND, "Not found.")
 
@@ -122,16 +128,16 @@ class ConverterHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "-1"))
         except ValueError:
             length = -1
-        max_length = MAX_INPUT_BYTES if path == "/api/load" else 512 * 1024
+        max_length = MAX_UPLOAD_BYTES if path == "/api/load" else 512 * 1024
         if length < 0 or length > max_length:
             return self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Invalid upload size.")
         payload = self.rfile.read(length)
         try:
             if path == "/api/load":
-                chats = load_export_bytes(payload)
+                chats = load_chat_catalog(payload)
                 with self.server.lock:
                     self.server.chats = chats
-                return self._json({"chats": [summarize_chat(chat, i) for i, chat in enumerate(chats)]})
+                return self._json({"chats": catalog_summaries(chats)})
             options = json.loads(payload)
             if not isinstance(options, dict):
                 raise ConversionError("Invalid export options.")
@@ -156,6 +162,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Convert DeepSeek exports to Open WebUI chats.")
     parser.add_argument("--input", type=Path, help="Convert a JSON/ZIP export from the command line.")
     parser.add_argument("--output", type=Path, help="Output JSON path for --input.")
+    parser.add_argument("--list", action="store_true", help="List chat indices and titles without converting.")
     parser.add_argument("--indices", help="0-based chat indices separated by commas (default: all).")
     parser.add_argument("--no-thinking", action="store_true", help="Omit reasoning blocks.")
     parser.add_argument("--no-sources", action="store_true", help="Omit web search references.")
@@ -165,9 +172,18 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.input:
-        if not args.output:
-            parser.error("--output is required with --input")
-        chats = load_export_bytes(args.input.read_bytes(), args.input.name)
+        if not args.output and not args.list:
+            parser.error("--output or --list is required with --input")
+        if args.input.stat().st_size > MAX_UPLOAD_BYTES:
+            parser.error("Input exceeds 512 MiB")
+        try:
+            chats = load_chat_catalog(args.input.read_bytes())
+        except (OSError, ConversionError) as exc:
+            parser.error(str(exc))
+        if args.list:
+            for chat in catalog_summaries(chats):
+                print(f'{chat["index"]}: {chat["title"]}')
+            return
         try:
             indices = [int(value) for value in args.indices.split(",")] if args.indices else list(range(len(chats)))
         except ValueError:
@@ -177,8 +193,8 @@ def main() -> None:
         args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"Exported {len(result)} chats to {args.output}")
         return
-    if args.output or args.indices:
-        parser.error("--output and --indices require --input")
+    if args.output or args.indices or args.list:
+        parser.error("--output, --indices and --list require --input")
     if not 0 <= args.port <= 65535:
         parser.error("--port must be between 0 and 65535")
     with ConverterServer(("127.0.0.1", args.port)) as server:

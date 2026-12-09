@@ -6,10 +6,10 @@ const translations = {
     local: "100% local", eyebrow: "THE CONVERSATION MIGRATOR",
     headline: "Your conversations.<br><span>Your next workspace.</span>",
     subhead: "Move the chats that matter from DeepSeek to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
-    sourceTitle: "Load your DeepSeek archive", sourceHint: "Choose conversations.json or the original ZIP archive.",
-    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON / ZIP · up to 128 MiB", chooseFile: "Choose file",
+    sourceTitle: "Load your DeepSeek archive", sourceHint: "Choose the original DeepSeek ZIP (v3 or legacy), or a conversation JSON.",
+    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON 128 MiB / ZIP 512 MiB", chooseFile: "Choose file",
     waiting: "Waiting for an archive", privacy: "Processed on localhost. Never uploaded to a cloud.",
-    chooseTitle: "Choose your conversations", chooseHint: "Pick entire chats, inspect the messages, and select their active branches.",
+    chooseTitle: "Choose your conversations", chooseHint: "No chats are selected by default. Tick only what you want to export; click a title to preview.",
     conversations: "Conversations", search: "Search conversations...", selectVisible: "Select visible", clear: "Clear",
     sort: "Sort", recent: "Recent", oldest: "Oldest", titleSort: "Title", previewLabel: "CONVERSATION PREVIEW",
     pickPreview: "Select a chat to preview", branch: "Active branch", branchHint: "All branches are preserved. This chooses the one Open WebUI opens first.",
@@ -21,7 +21,7 @@ const translations = {
     selected: "Selected", ready: "archive ready", selectedShort: "selected", msgs: "messages", branchShort: "branches",
     noMatches: "No conversations match your search.", emptyConversation: "No text messages in this chat.",
     loading: "Reading and validating the archive…", exporting: "Preparing your JSON…", loaded: "Loaded", 
-    fileTooLarge: "Files must be 128 MiB or smaller.", loadFailed: "Couldn't load this export.",
+    fileTooLarge: "ZIP files must be 512 MiB or smaller; JSON files 128 MiB.", loadFailed: "Couldn't load this export.",
     exportFailed: "Couldn't export these chats.", exportSuccess: "Import JSON downloaded. You're ready!",
     chooseAtLeastOne: "Choose at least one conversation.", branchNumber: "Branch", active: "active",
     user: "You", assistant: "DeepSeek", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
@@ -32,10 +32,10 @@ const translations = {
     local: "100% локально", eyebrow: "ПЕРЕНОС ПЕРЕПИСОК",
     headline: "Твои диалоги.<br><span>Новая площадка.</span>",
     subhead: "Перенеси нужные чаты из DeepSeek в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
-    sourceTitle: "Загрузи архив DeepSeek", sourceHint: "Выбери conversations.json или исходный ZIP-архив.",
-    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON / ZIP · до 128 МиБ", chooseFile: "Выбрать файл",
+    sourceTitle: "Загрузи архив DeepSeek", sourceHint: "Выбери исходный ZIP DeepSeek (v3 или старый) либо JSON переписки.",
+    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON 128 МиБ / ZIP 512 МиБ", chooseFile: "Выбрать файл",
     waiting: "Ожидание файла", privacy: "Обработка на localhost. Никаких облачных загрузок.",
-    chooseTitle: "Выбери переписки", chooseHint: "Отметь чаты, просмотри сообщения и выбери активные ветки.",
+    chooseTitle: "Выбери переписки", chooseHint: "Изначально ничего не выбрано. Отметь нужные чаты, а для предпросмотра нажми на название.",
     conversations: "Диалоги", search: "Поиск по названию...", selectVisible: "Выбрать видимые", clear: "Снять выбор",
     sort: "Порядок", recent: "Новые", oldest: "Старые", titleSort: "Название", previewLabel: "ПРЕДПРОСМОТР ДИАЛОГА",
     pickPreview: "Выбери чат для просмотра", branch: "Активная ветка", branchHint: "Все ветки сохраняются. Здесь выбирается та, что откроется первой в Open WebUI.",
@@ -47,7 +47,7 @@ const translations = {
     selected: "Выбрано", ready: "архив загружен", selectedShort: "выбрано", msgs: "сообщений", branchShort: "веток",
     noMatches: "Ничего не найдено.", emptyConversation: "Нет текстовых сообщений.",
     loading: "Читаю и проверяю архив…", exporting: "Готовлю JSON…", loaded: "Загружен",
-    fileTooLarge: "Максимальный размер файла — 128 МиБ.", loadFailed: "Не получилось открыть экспорт.",
+    fileTooLarge: "Максимальный размер ZIP — 512 МиБ, JSON — 128 МиБ.", loadFailed: "Не получилось открыть экспорт.",
     exportFailed: "Не получилось экспортировать чаты.", exportSuccess: "JSON скачан. Можно импортировать!",
     chooseAtLeastOne: "Отметь хотя бы один чат.", branchNumber: "Ветка", active: "активна",
     user: "Ты", assistant: "DeepSeek", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
@@ -103,7 +103,7 @@ function setBusy(busy) {
 
 async function loadFile(file) {
   if (!file || state.busy) return;
-  if (file.size > 128 * 1024 * 1024) return toast(t("fileTooLarge"), true);
+  if (file.size > 512 * 1024 * 1024 || (/\.json$/i.test(file.name) && file.size > 128 * 1024 * 1024)) return toast(t("fileTooLarge"), true);
   setBusy(true);
   const status = $("fileStatus");
   status.className = "file-status";
@@ -113,10 +113,11 @@ async function loadFile(file) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || t("loadFailed"));
     state.chats = data.chats;
-    state.selected = new Set(state.chats.filter((chat) => chat.message_count > 0).map((chat) => chat.index));
+    state.selected = new Set();
     state.branches = {};
     state.chats.forEach((chat) => { if (chat.leaf !== null) state.branches[chat.index] = chat.leaf; });
-    state.active = state.chats.find((chat) => chat.message_count > 0)?.index ?? 0;
+    state.active = null;
+    state.previewRequest++;
     $("searchInput").value = "";
     $("fileInput").value = "";
     $("workspace").classList.remove("hidden");
@@ -134,7 +135,7 @@ async function loadFile(file) {
 function getVisibleChats() {
   const query = $("searchInput").value.trim().toLocaleLowerCase();
   const sort = $("sortSelect").value;
-  const filtered = state.chats.filter((chat) => chat.title.toLocaleLowerCase().includes(query));
+  const filtered = state.chats.filter((chat) => chat.title.toLocaleLowerCase().includes(query) || (chat.source_id || "").toLocaleLowerCase().includes(query));
   filtered.sort((a, b) => {
     if (sort === "title") return a.title.localeCompare(b.title, state.lang);
     const delta = (a.updated_at || a.created_at || 0) - (b.updated_at || b.created_at || 0);
@@ -144,12 +145,12 @@ function getVisibleChats() {
 }
 
 function renderStats() {
-  const totalMessages = state.chats.reduce((sum, chat) => sum + chat.message_count, 0);
-  const totalBranches = state.chats.reduce((sum, chat) => sum + Math.max(0, chat.branch_count - 1), 0);
-  const pairs = [[state.chats.length, t("chats")], [totalMessages, t("messages")], [totalBranches, t("branches")], [state.selected.size, t("selected")]];
+  const totalMessages = state.chats.reduce((sum, chat) => sum + (chat.message_count ?? 0), 0);
+  const totalBranches = state.chats.reduce((sum, chat) => sum + Math.max(0, (chat.branch_count ?? 1) - 1), 0);
+  const pairs = [[state.chats.length, t("chats")], [totalMessages, t("messages")], [state.chats.some((chat) => chat.branch_count === null) ? "—" : totalBranches, t("branches")], [state.selected.size, t("selected")]];
   $("stats").replaceChildren(...pairs.map(([value, label]) => {
     const item = node("div", "stat");
-    item.append(node("div", "value", Number(value).toLocaleString()), node("div", "label", label));
+    item.append(node("div", "value", typeof value === "number" ? value.toLocaleString() : value), node("div", "label", label));
     return item;
   }));
   $("summaryPill").textContent = `${state.chats.length} ${t("ready")}`;
@@ -179,16 +180,17 @@ function renderList() {
     row.setAttribute("role", "button");
     row.setAttribute("aria-label", chat.title);
     row.addEventListener("click", () => chooseActive(chat.index));
-    row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); chooseActive(chat.index); } });
+    row.addEventListener("keydown", (event) => { if (event.target === row && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseActive(chat.index); } });
     const tick = node("button", "tick", "✓");
     tick.type = "button";
+    tick.disabled = chat.message_count === 0;
     tick.setAttribute("role", "checkbox");
     tick.setAttribute("aria-checked", String(state.selected.has(chat.index)));
     tick.setAttribute("aria-label", `${t("selected")}: ${chat.title}`);
     tick.addEventListener("click", (event) => { event.stopPropagation(); toggleSelected(chat.index); });
     const main = node("div", "chat-row-main");
     const meta = node("div", "chat-meta");
-    meta.append(node("span", "", formatDate(chat.updated_at || chat.created_at)), node("span", "", `${chat.message_count} ${t("msgs")}`));
+    meta.append(node("span", "", formatDate(chat.updated_at || chat.created_at)), node("span", "", `${chat.message_count ?? "—"} ${t("msgs")}`));
     if (chat.branch_count > 1) meta.append(node("span", "branch-tag", `${chat.branch_count} ${t("branchShort")}`));
     main.append(node("div", "chat-name", chat.title), meta);
     row.append(tick, main, node("span", "chat-chevron", "›"));
@@ -198,10 +200,7 @@ function renderList() {
   $("chatList").replaceChildren(fragment);
 }
 
-async function renderPreview() {
-  const chat = state.chats[state.active];
-  if (!chat) return;
-  const generation = ++state.previewRequest;
+function renderPreviewHeader(chat) {
   $("previewTitle").textContent = chat.title;
   $("previewCount").textContent = `${chat.message_count} ${t("msgs")}`;
   const branchControls = $("branchControls");
@@ -216,6 +215,20 @@ async function renderPreview() {
   if (state.branches[chat.index]) branchSelect.value = state.branches[chat.index];
   $("warningBox").classList.toggle("hidden", !chat.warnings.length);
   $("warningBox").textContent = chat.warnings.length ? `${t("warning")}: ${chat.warnings.join(" ")}` : "";
+}
+
+async function renderPreview() {
+  const chat = state.chats[state.active];
+  const generation = ++state.previewRequest;
+  if (!chat) {
+    $("previewTitle").textContent = t("pickPreview");
+    $("previewCount").textContent = "";
+    $("branchControls").classList.add("hidden");
+    $("warningBox").classList.add("hidden");
+    $("previewMessages").replaceChildren(node("div", "empty-preview", t("emptyPreview")));
+    return;
+  }
+  renderPreviewHeader(chat);
   $("previewMessages").replaceChildren(node("div", "empty-preview", "…"));
   try {
     const leaf = state.branches[chat.index] || "";
@@ -223,6 +236,12 @@ async function renderPreview() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
     if (generation !== state.previewRequest) return;
+    state.chats[chat.index] = data.chat;
+    if (!state.branches[chat.index] && data.chat.leaf !== null) state.branches[chat.index] = data.chat.leaf;
+    if (data.chat.message_count === 0) state.selected.delete(chat.index);
+    renderStats();
+    renderList();
+    renderPreviewHeader(data.chat);
     const fragment = document.createDocumentFragment();
     if (data.truncated) fragment.append(node("div", "list-empty", `${data.total - data.messages.length} ${t("hiddenMessages")}`));
     for (const message of data.messages) {
@@ -288,7 +307,7 @@ $("fileInput").addEventListener("change", (event) => loadFile(event.target.files
 $("dropzone").addEventListener("drop", (event) => loadFile(event.dataTransfer.files?.[0]));
 $("searchInput").addEventListener("input", renderList);
 $("sortSelect").addEventListener("change", renderList);
-$("selectVisible").addEventListener("click", () => { getVisibleChats().forEach((chat) => state.selected.add(chat.index)); renderStats(); renderList(); });
+$("selectVisible").addEventListener("click", () => { getVisibleChats().filter((chat) => chat.message_count !== 0).forEach((chat) => state.selected.add(chat.index)); renderStats(); renderList(); });
 $("clearSelection").addEventListener("click", () => { state.selected.clear(); renderStats(); renderList(); });
 $("branchSelect").addEventListener("change", () => { state.branches[state.active] = $("branchSelect").value; renderPreview(); });
 $("exportButton").addEventListener("click", downloadExport);

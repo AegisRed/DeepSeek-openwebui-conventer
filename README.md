@@ -2,7 +2,7 @@
 
 **Move selected DeepSeek conversations to Open WebUI with a friendly, private interface.**
 
-This is a tiny local Python app. It reads your DeepSeek `conversations.json` (or the original ZIP archive), lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
+This is a tiny local Python app. It reads the official DeepSeek v3 ZIP (`manifest.json`, `chat_session_index.json`, `chat_sessions/*.json`) or the legacy `conversations.json`/ZIP, lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
 
 **No API keys. No dependencies. No cloud uploads.** Python 3.10+ is enough.
 
@@ -16,9 +16,9 @@ python app.py
 
 The app opens automatically in your browser. If it doesn't, use the `http://127.0.0.1:PORT/` address printed in the terminal. On Windows you can use `py app.py` instead.
 
-1. In DeepSeek, go to **Settings → Data → Export**, download the archive, and keep the `conversations.json` inside it (or just select the ZIP itself).
+1. In DeepSeek, go to **Settings → Data → Export**, download the archive, and use the ZIP directly (no manual extraction required). A single session JSON or the legacy `conversations.json` also works.
 2. Drag the JSON/ZIP into the converter.
-3. Search chats, tick or untick the conversations you want, and preview them. For branching chats, select which branch should open by default.
+3. Search chats and tick only the conversations you want. Nothing is selected initially. Click a title to preview. For branching chats, select which branch should open by default.
 4. Click **Export selected chats** to download `openwebui-import.json`.
 5. In Open WebUI, open **Settings → Data Controls → Import Chats** and choose the downloaded JSON.
 
@@ -39,7 +39,7 @@ The app opens automatically in your browser. If it doesn't, use the `http://127.
 | Binary file/image attachments | **Not imported** (often missing from DeepSeek's JSON export) |
 | Other unsupported fragment types | Skipped with an in-app warning when text would otherwise be lost |
 
-The converter handles DeepSeek's official `mapping → message → fragments` export shape and the alternate `chat_messages`/flat `messages` JSON shape used by some exporters. Unsupported files are rejected with an error; the app does not silently treat unrelated chat formats as DeepSeek.
+The converter reads v3 ZIP catalogs from the index and opens individual session JSON only on preview/export. It also handles the legacy official `mapping → message → fragments` export shape and the alternate `chat_messages`/flat `messages` JSON shape used by some exporters. Unsupported files are rejected with an error; the app does not silently treat unrelated chat formats as DeepSeek.
 
 **Note on branches:** An export may not identify which reply you were looking at last. The tool defaults to the latest leaf and lets you choose any other leaf. Both branches still appear in the imported conversation tree.
 
@@ -49,6 +49,9 @@ You can convert without the interface:
 
 ```bash
 python app.py --input conversations.json --output openwebui-import.json
+
+# List indices and titles before exporting a subset
+python app.py --input deepseek_data-2026-12-09.zip --list
 
 # Only the first and fourth conversations (0-based indices)
 python app.py --input deepseek-export.zip --output selected.json --indices 0,3
@@ -63,7 +66,7 @@ For the GUI, use `python app.py --no-browser` to prevent the automatic browser l
 
 - The server listens on **127.0.0.1 only** and holds your imported data in memory for this session. It does not make outgoing network requests.
 - The interface has no third-party scripts, fonts, trackers, or CDNs.
-- Input is capped at **128 MiB** (including a size check when reading a ZIP archive); large archives need more memory to convert.
+- ZIP uploads are capped at **512 MiB**; individual JSON files and the combined selected session JSON are limited to **128 MiB**. Large archives need more memory. Attachment bytes and user.json are not read.
 - ZIPs are read in memory, never extracted onto the disk. Your original archive is never edited.
 - Closing the Python process clears the in-memory chat data. The only saved file is the JSON you explicitly download.
 - The exported `model` identifier is historical metadata. If that model is not available on your Open WebUI instance, select a working model there before continuing the conversation.
