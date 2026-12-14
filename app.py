@@ -153,8 +153,8 @@ class ConverterHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Convert DeepSeek and ChatGPT exports to Open WebUI chats.")
-    parser.add_argument("--input", type=Path, help="Convert a JSON/ZIP export from the command line.")
+    parser = argparse.ArgumentParser(description="Convert DeepSeek and ChatGPT exports or select native Open WebUI chats to Open WebUI chats.")
+    parser.add_argument("--input", type=Path, help="Convert a JSON/NDJSON/ZIP export from the command line.")
     parser.add_argument("--output", type=Path, help="Output JSON path for --input.")
     parser.add_argument("--indices", help="0-based chat indices separated by commas (default: all).")
     parser.add_argument("--no-thinking", action="store_true", help="Omit reasoning blocks.")

@@ -5,6 +5,7 @@ Standard-library only. No accounts, network requests, or changes to input files.
 
 from __future__ import annotations
 
+from copy import deepcopy
 import io
 import json
 import re
@@ -51,6 +52,7 @@ class Chat:
 
     provider: str = "deepseek"
     default_model: str = "deepseek-chat"
+    native_record: dict[str, Any] | None = None
 
     def leaves(self) -> list[str]:
         parents = {msg.parent_id for msg in self.messages.values() if msg.parent_id}
@@ -367,9 +369,72 @@ def _parse_chatgpt(item: dict[str, Any], index: int) -> Chat:
     )
 
 
+def _is_openwebui(item: dict[str, Any]) -> bool:
+    chat = item.get("chat")
+    if not isinstance(chat, dict):
+        return False
+    history = chat.get("history")
+    return (isinstance(history, dict) and isinstance(history.get("messages"), dict)
+            or isinstance(chat.get("messages"), list))
+
+
+def _parse_openwebui(item: dict[str, Any], index: int) -> Chat:
+    """Build a preview without altering the native record used for export."""
+    raw_chat = item["chat"]
+    history = raw_chat.get("history")
+    history = history if isinstance(history, dict) else {}
+    raw_messages = history.get("messages")
+    messages: dict[str, Message] = {}
+    parents: dict[str, str | None] = {}
+    if isinstance(raw_messages, dict) and raw_messages:
+        entries = list(raw_messages.items())
+    else:
+        flat = raw_chat.get("messages")
+        entries = [(str(i), raw) for i, raw in enumerate(flat)] if isinstance(flat, list) else []
+    previous = None
+    for key, raw in entries:
+        if not isinstance(raw, dict):
+            continue
+        key = str(key if isinstance(raw_messages, dict) and raw_messages else raw.get("id") or key)
+        parent = raw.get("parentId", previous if not raw_messages else None)
+        parents[key] = str(parent) if parent is not None else None
+        role = raw.get("role")
+        if role in ("user", "assistant", "system", "tool"):
+            model = raw.get("model")
+            messages[key] = Message(
+                source_id=key, parent_id=parents[key], role=role,
+                content=_text(raw.get("content")),
+                timestamp=timestamp(raw.get("timestamp")),
+                model=model if isinstance(model, str) else None,
+            )
+        previous = key
+    _normalize_parents(messages, parents)
+    active = history.get("currentId") or item.get("current_message_id")
+    active = str(active) if active is not None else None
+    seen: set[str] = set()
+    while active is not None and active not in messages:
+        if active in seen:
+            active = None
+            break
+        seen.add(active)
+        active = parents.get(active)
+    return Chat(
+        source_id=str(item.get("id") or raw_chat.get("id") or f"openwebui-index-{index}"),
+        title=str(item.get("title") or raw_chat.get("title") or f"Open WebUI chat {index + 1}"),
+        created_at=timestamp(item.get("created_at") or raw_chat.get("timestamp")),
+        updated_at=timestamp(item.get("updated_at")),
+        messages=messages,
+        active_leaf=active,
+        provider="openwebui",
+        native_record=item,
+    )
+
+
 def parse_export(data: Any) -> list[Chat]:
     if isinstance(data, dict) and isinstance(data.get("conversation"), dict):
         data = data["conversation"]  # GPT Exporter: preserve raw mapping, not normalized.messages.
+    if isinstance(data, dict) and isinstance(data.get("chats"), list):
+        data = data["chats"]
     if isinstance(data, dict) and isinstance(data.get("conversations"), list):
         data = data["conversations"]
     elif isinstance(data, dict) and isinstance(data.get("data"), list):
@@ -386,7 +451,9 @@ def parse_export(data: Any) -> list[Chat]:
         if not isinstance(item, dict):
             unsupported += 1
             continue
-        if isinstance(item.get("mapping"), dict):
+        if _is_openwebui(item):
+            chats.append(_parse_openwebui(item, index))
+        elif isinstance(item.get("mapping"), dict):
             if _is_chatgpt(item):
                 chats.append(_parse_chatgpt(item, index))
             else:
@@ -396,7 +463,7 @@ def parse_export(data: Any) -> list[Chat]:
         else:
             unsupported += 1
     if not chats:
-        raise ConversionError("No supported DeepSeek or ChatGPT conversations found.")
+        raise ConversionError("No supported DeepSeek, ChatGPT or Open WebUI conversations found.")
     if unsupported:
         for chat in chats:
             chat.warnings.append(f"{unsupported} unrecognized item(s) in the export were ignored.")
@@ -436,9 +503,20 @@ def load_export_bytes(payload: bytes, filename: str = "conversations.json") -> l
                 chats.extend(parse_export(data))
             return chats
     try:
-        data = json.loads(payload.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        text = payload.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
         raise ConversionError("Invalid UTF-8 JSON export.") from exc
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        # Newer Open WebUI exports may be newline-delimited chat records.
+        try:
+            records = [json.loads(line) for line in text.splitlines() if line.strip()]
+        except json.JSONDecodeError:
+            raise ConversionError("Invalid JSON or Open WebUI NDJSON export.") from exc
+        if not records or not all(isinstance(record, dict) and _is_openwebui(record) for record in records):
+            raise ConversionError("Invalid JSON or Open WebUI NDJSON export.") from exc
+        data = records
     return parse_export(data)
 
 
@@ -461,6 +539,10 @@ def _render_content(msg: Message, include_thinking: bool, include_sources: bool)
 def convert_chat(chat: Chat, *, leaf: str | None = None,
                  include_thinking: bool = True, include_sources: bool = True,
                  model_override: str = "") -> dict[str, Any]:
+    if chat.native_record is not None:
+        # Selection only: preserve every original field and message ID.
+        # Preview branch and conversion options do not modify native records.
+        return deepcopy(chat.native_record)
     if leaf is not None and leaf not in chat.messages:
         raise ConversionError(f"Selected branch endpoint {leaf!r} does not exist.")
     selected = leaf or chat.selected_leaf()

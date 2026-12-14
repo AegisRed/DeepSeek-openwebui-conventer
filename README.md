@@ -24,6 +24,14 @@ The app opens automatically in your browser. If it doesn't, use the `http://127.
 
 > Open WebUI adds the imported chats; it doesn't replace existing ones. Importing the same file twice will create duplicates. Make a backup before a large migration.
 
+## Select chats from an Open WebUI backup
+
+Load the JSON file from Open WebUI's Export Chats action (an array of chat records, or a single record). Newline-delimited native exports (NDJSON/JSONL) are also supported. No chats are automatically selected. Search, preview, tick one or more chats or use **Select only this chat**, then export the resulting JSON array and import it into Open WebUI.
+
+Native records are copied without transformation: IDs, message trees, active branches, metadata, tags, embedded fields and timestamps remain as exported. Branch selection is preview-only for native chats; reasoning/source/model conversion options do not affect them. External file references are preserved but their underlying files are not included. The destination Open WebUI can assign new chat IDs and may ignore or remap some metadata. Importing the same selected chat twice can still duplicate it; this tool does not compare against the destination database.
+
+CLI: `python app.py --input openwebui-export.json --output selected.json --indices 3` (0-based).
+
 ## ChatGPT imports
 
 - Official ChatGPT JSON (single conversation or array) and ZIP archives with conversations.json or numbered conversations-*.json files.

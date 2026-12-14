@@ -176,6 +176,55 @@ class ChatGPTTests(unittest.TestCase):
         self.assertTrue(any("Attachment" in warning for warning in chat.warnings))
 
 
+def openwebui_record(key="native-1"):
+    return {
+        "id": key, "user_id": "synthetic-user", "title": f"Native {key}",
+        "created_at": 1797240000, "updated_at": 1797240300,
+        "meta": {"tags": ["test"], "unknown": {"keep": True}},
+        "pinned": True, "archived": False, "folder_id": "folder",
+        "chat": {"title": f"Native {key}", "models": ["local"],
+                 "history": {"currentId": "a", "messages": {
+                     "u": {"id": "u", "parentId": None, "childrenIds": ["a", "b"], "role": "user", "content": "Question"},
+                     "a": {"id": "a", "parentId": "u", "childrenIds": [], "role": "assistant", "content": "Answer A", "model": "local", "sources": [{"x": 1}]},
+                     "b": {"id": "b", "parentId": "u", "childrenIds": [], "role": "assistant", "content": "Answer B", "model": "local"},
+                 }}, "messages": [{"id": "u", "content": "Question"}, {"id": "a", "content": "Answer A"}],
+                 "files": [{"id": "external-file"}]},
+        "extra": {"opaque": [1, 2]},
+    }
+
+
+class NativeOpenWebUITests(unittest.TestCase):
+    def test_select_one_without_changes(self):
+        records = [openwebui_record("first"), openwebui_record("second"), openwebui_record("third")]
+        chats = load_export_bytes(json.dumps(records).encode())
+        self.assertEqual(len(chats), 3)
+        self.assertEqual(chats[1].provider, "openwebui")
+        self.assertEqual(chats[1].selected_leaf(), "a")
+        self.assertEqual([m.content for m in chats[1].path("b")], ["Question", "Answer B"])
+        result = export_chats(chats, [1], branches={"1": "b"}, include_thinking=False,
+                              include_sources=False, model_override="ignored")
+        self.assertEqual(result, [records[1]])
+        result[0]["chat"]["history"]["messages"]["a"]["content"] = "changed"
+        self.assertEqual(export_chats(chats, [1]), [records[1]])
+
+    def test_native_variants(self):
+        first, second = openwebui_record(), openwebui_record("native-2")
+        for data in (first, {"chats": [first]}, [first]):
+            self.assertEqual(export_chats(parse_export(data), [0]), [first])
+        ndjson = "\n".join(json.dumps(record) for record in (first, second))
+        self.assertEqual(export_chats(load_export_bytes(ndjson.encode()), [1]), [second])
+        with self.assertRaises(ConversionError):
+            load_export_bytes((ndjson + "\n{}").encode())
+
+    def test_empty_native_chat_is_preserved(self):
+        record = openwebui_record()
+        record["chat"]["history"] = {"currentId": None, "messages": {}}
+        record["chat"]["messages"] = []
+        chat = parse_export(record)[0]
+        self.assertEqual(chat.messages, {})
+        self.assertEqual(export_chats([chat], [0]), [record])
+
+
 class HttpTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -210,6 +259,16 @@ class HttpTests(unittest.TestCase):
             exported = json.loads(response.read())
         self.assertEqual(len(exported), 1)
         self.assertEqual(len(exported[0]["chat"]["history"]["messages"]), 4)
+
+    def test_native_selection_http(self):
+        first, second = openwebui_record(), openwebui_record("native-2")
+        with self.request("/api/load", json.dumps([first, second]).encode()) as response:
+            loaded = json.loads(response.read())
+        self.assertEqual([chat["provider"] for chat in loaded["chats"]], ["openwebui", "openwebui"])
+        with self.request("/api/preview?index=1&leaf=b") as response:
+            self.assertEqual(json.loads(response.read())["messages"][-1]["content"], "Answer B")
+        with self.request("/api/export", json.dumps({"indices": [1]}).encode()) as response:
+            self.assertEqual(json.loads(response.read()), [second])
 
     def test_origin_protection_and_assets(self):
         with self.request("/index.html") as response:

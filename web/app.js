@@ -5,11 +5,12 @@ const translations = {
   en: {
     local: "100% local", eyebrow: "THE CONVERSATION MIGRATOR",
     headline: "Your conversations.<br><span>Your next workspace.</span>",
-    subhead: "Move the chats that matter from DeepSeek or ChatGPT to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
-    sourceTitle: "Load a DeepSeek or ChatGPT export", sourceHint: "Choose a JSON file (including GPT Exporter) or the original ZIP archive.",
-    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON / ZIP · up to 128 MiB", chooseFile: "Choose file",
+    subhead: "Move the chats that matter from DeepSeek, ChatGPT or Open WebUI to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
+    sourceTitle: "Load a conversation export", sourceHint: "DeepSeek, ChatGPT, GPT Exporter or Open WebUI JSON/NDJSON; original ZIP archives are also supported.",
+    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON / NDJSON / ZIP · up to 128 MiB", chooseFile: "Choose file",
     waiting: "Waiting for an archive", privacy: "Processed on localhost. Never uploaded to a cloud.",
     chooseTitle: "Choose your conversations", chooseHint: "Pick entire chats, inspect the messages, and select their active branches.",
+    nativeHint: "Open WebUI selection only: original records are preserved; nothing is selected by default.", nativeBranchHint: "Preview only; the original active branch is preserved.", selectOnly: "Select only this chat",
     conversations: "Conversations", search: "Search conversations...", selectVisible: "Select visible", clear: "Clear",
     sort: "Sort", recent: "Recent", oldest: "Oldest", titleSort: "Title", previewLabel: "CONVERSATION PREVIEW",
     pickPreview: "Select a chat to preview", branch: "Active branch", branchHint: "All branches are preserved. This chooses the one Open WebUI opens first.",
@@ -26,16 +27,17 @@ const translations = {
     chooseAtLeastOne: "Choose at least one conversation.", branchNumber: "Branch", active: "active",
     user: "You", assistant: "Assistant", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
     warning: "Note", selectedReady: "conversations will be exported", none: "No chats selected",
-    chooseAnother: "Choose another DeepSeek or ChatGPT JSON or ZIP export", exportName: "openwebui-import.json"
+    chooseAnother: "Choose another conversation export", exportName: "openwebui-import.json"
   },
   ru: {
     local: "100% локально", eyebrow: "ПЕРЕНОС ПЕРЕПИСОК",
     headline: "Твои диалоги.<br><span>Новая площадка.</span>",
-    subhead: "Перенеси нужные чаты из DeepSeek или ChatGPT в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
-    sourceTitle: "Загрузи экспорт DeepSeek или ChatGPT", sourceHint: "Выбери JSON (включая GPT Exporter) или исходный ZIP-архив.",
-    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON / ZIP · до 128 МиБ", chooseFile: "Выбрать файл",
+    subhead: "Перенеси нужные чаты из DeepSeek, ChatGPT или Open WebUI в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
+    sourceTitle: "Загрузи экспорт переписок", sourceHint: "DeepSeek, ChatGPT, GPT Exporter или Open WebUI JSON/NDJSON; также поддерживаются исходные ZIP-архивы.",
+    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON / NDJSON / ZIP · до 128 МиБ", chooseFile: "Выбрать файл",
     waiting: "Ожидание файла", privacy: "Обработка на localhost. Никаких облачных загрузок.",
     chooseTitle: "Выбери переписки", chooseHint: "Отметь чаты, просмотри сообщения и выбери активные ветки.",
+    nativeHint: "Выбор чатов Open WebUI: исходные записи сохраняются без изменений; по умолчанию ничего не выбрано.", nativeBranchHint: "Только предпросмотр; исходная активная ветка сохраняется.", selectOnly: "Выбрать только этот чат",
     conversations: "Диалоги", search: "Поиск по названию...", selectVisible: "Выбрать видимые", clear: "Снять выбор",
     sort: "Порядок", recent: "Новые", oldest: "Старые", titleSort: "Название", previewLabel: "ПРЕДПРОСМОТР ДИАЛОГА",
     pickPreview: "Выбери чат для просмотра", branch: "Активная ветка", branchHint: "Все ветки сохраняются. Здесь выбирается та, что откроется первой в Open WebUI.",
@@ -52,7 +54,7 @@ const translations = {
     chooseAtLeastOne: "Отметь хотя бы один чат.", branchNumber: "Ветка", active: "активна",
     user: "Ты", assistant: "Ассистент", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
     warning: "Важно", selectedReady: "диалогов попадут в экспорт", none: "Нет выбранных чатов",
-    chooseAnother: "Выбрать другой JSON или ZIP от DeepSeek или ChatGPT", exportName: "openwebui-import.json"
+    chooseAnother: "Выбрать другой экспорт переписок", exportName: "openwebui-import.json"
   }
 };
 
@@ -113,7 +115,7 @@ async function loadFile(file) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || t("loadFailed"));
     state.chats = data.chats;
-    state.selected = new Set(state.chats.filter((chat) => chat.message_count > 0).map((chat) => chat.index));
+    state.selected = new Set(state.chats.filter((chat) => chat.provider !== "openwebui" && chat.message_count > 0).map((chat) => chat.index));
     state.branches = {};
     state.chats.forEach((chat) => { if (chat.leaf !== null) state.branches[chat.index] = chat.leaf; });
     state.active = state.chats.find((chat) => chat.message_count > 0)?.index ?? 0;
@@ -152,6 +154,9 @@ function renderStats() {
     item.append(node("div", "value", Number(value).toLocaleString()), node("div", "label", label));
     return item;
   }));
+  const nativeOnly = state.chats.length > 0 && state.chats.every((chat) => chat.provider === "openwebui");
+  $("conversionSettings").classList.toggle("hidden", nativeOnly);
+  $("nativeHint").classList.toggle("hidden", !state.chats.some((chat) => chat.provider === "openwebui"));
   $("summaryPill").textContent = `${state.chats.length} ${t("ready")}`;
   $("selectedCount").textContent = `${state.selected.size} ${t("selectedShort")}`;
   $("exportSummary").textContent = state.selected.size ? `${state.selected.size} ${t("selectedReady")}` : t("none");
@@ -206,6 +211,7 @@ async function renderPreview() {
   $("previewCount").textContent = `${chat.message_count} ${t("msgs")}`;
   const branchControls = $("branchControls");
   branchControls.classList.toggle("hidden", chat.branch_count <= 1);
+  $("branchHint").textContent = t(chat.provider === "openwebui" ? "nativeBranchHint" : "branchHint");
   const branchSelect = $("branchSelect");
   branchSelect.replaceChildren();
   chat.leaves.forEach((leaf, i) => {
@@ -289,6 +295,7 @@ $("dropzone").addEventListener("drop", (event) => loadFile(event.dataTransfer.fi
 $("searchInput").addEventListener("input", renderList);
 $("sortSelect").addEventListener("change", renderList);
 $("selectVisible").addEventListener("click", () => { getVisibleChats().forEach((chat) => state.selected.add(chat.index)); renderStats(); renderList(); });
+$("selectOnly").addEventListener("click", () => { if (state.active !== null) { state.selected = new Set([state.active]); renderStats(); renderList(); } });
 $("clearSelection").addEventListener("click", () => { state.selected.clear(); renderStats(); renderList(); });
 $("branchSelect").addEventListener("change", () => { state.branches[state.active] = $("branchSelect").value; renderPreview(); });
 $("exportButton").addEventListener("click", downloadExport);
