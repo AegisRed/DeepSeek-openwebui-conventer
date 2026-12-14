@@ -14,8 +14,8 @@ python app.py
 
 На Windows подойдёт `py app.py`. Откроется браузер с локальным адресом `127.0.0.1`. Если вкладка не открылась автоматически, скопируй адрес из терминала.
 
-1. В DeepSeek открой **Settings → Data → Export** и скачай архив. Можно выбрать ZIP целиком или извлечённый из него `conversations.json`.
-2. Загрузи файл в конвертер, найди нужные чаты и отметь их галочками.
+1. В DeepSeek открой **Settings → Data → Export** и скачай архив. Загрузи ZIP целиком: поддерживается v3 с `manifest.json`, `chat_session_index.json` и отдельными `chat_sessions/*.json`, а также старый ZIP/`conversations.json` и JSON одной переписки.
+2. Загрузи файл в конвертер, найди нужные чаты и отметь их галочками. Изначально ничего не выбрано; сообщения из v3 читаются только при предпросмотре или экспорте.
 3. Проверь содержимое чатов справа. Если ответ был перегенерирован или запрос отредактирован, можно выбрать активную ветку. Остальные ветки тоже сохранятся.
 4. Нажми **Экспортировать выбранное**. Скачается `openwebui-import.json`.
 5. В Open WebUI: **Settings → Data Controls → Import Chats**, затем выбери скачанный JSON.
@@ -35,6 +35,7 @@ python app.py
 
 ```bash
 python app.py --input conversations.json --output openwebui-import.json
+python app.py --input export.zip --list
 python app.py --input export.zip --output selected.json --indices 0,3
 python app.py --input conversations.json --output chats.json --no-thinking --no-sources
 ```
@@ -43,6 +44,6 @@ python app.py --input conversations.json --output chats.json --no-thinking --no-
 
 ### Безопасность и ограничения
 
-Работает только на `127.0.0.1`, не обращается к внешним сервисам, не хранит чаты на диске. Оригинальный архив остаётся нетронутым. Максимальный размер входного файла — 128 МиБ. Поддерживаются официальный формат DeepSeek `mapping/fragments` и некоторые плоские JSON-экспорты с `chat_messages`.
+Работает только на `127.0.0.1`, не обращается к внешним сервисам, не хранит чаты на диске. Оригинальный архив остаётся нетронутым. Максимальный размер ZIP — 512 МиБ; JSON и суммарный размер выбранных JSON — 128 МиБ. Вложения и user.json не читаются. Поддерживаются официальный формат DeepSeek `mapping/fragments` и некоторые плоские JSON-экспорты с `chat_messages`.
 
 Тесты: `python -m unittest discover -s tests -v`. Код распространяется по лицензии [MIT](LICENSE).

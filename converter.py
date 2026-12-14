@@ -18,6 +18,7 @@ from urllib.parse import quote, urlsplit
 
 
 MAX_INPUT_BYTES = 128 * 1024 * 1024
+MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 NAMESPACE = uuid.UUID("c4d8e030-4957-42bf-aa79-02fa70bc2f92")
 ATTACHMENT_TYPES = {"FILE", "IMAGE", "ATTACHMENT", "TOOL_FILE", "PDF"}
 CONTENT_TYPES = {"REQUEST", "RESPONSE", "TEXT"}
@@ -147,7 +148,7 @@ def _message_from_raw(raw: dict[str, Any], source_id: str, parent_id: str | None
                         title = str(entry.get("title") or url)
                         sources.append((title, url))
             elif kind in ATTACHMENT_TYPES:
-                warnings.append("Attachment references were found; binary files cannot be restored from the JSON dump.")
+                warnings.append("Attachment references were found; binary files are not included in Open WebUI JSON export.")
             elif kind not in {"TIP", "TOOL_OPEN", ""} and value:
                 warnings.append(f"Unrecognized fragment type {kind} was skipped.")
 
@@ -232,13 +233,18 @@ def _parse_mapping(item: dict[str, Any], index: int) -> Chat:
         active = active.get("id")
     if active is not None:
         active = str(active)
+    visited = set()
     while active and active not in messages:
+        if active in visited:
+            active = None
+            break
+        visited.add(active)
         active = parents.get(active)
     return _make_chat(item, index, messages, active, warnings)
 
 
 def _parse_flat(item: dict[str, Any], index: int) -> Chat:
-    raw_messages = item.get("chat_messages") or item.get("messages")
+    raw_messages = item.get("chat_messages") if "chat_messages" in item else item.get("messages")
     if not isinstance(raw_messages, list):
         raise ConversionError("Expected a list of DeepSeek messages.")
     messages: dict[str, Message] = {}
@@ -254,7 +260,7 @@ def _parse_flat(item: dict[str, Any], index: int) -> Chat:
             source_id += f"-duplicate-{position}"
             warnings.append("Duplicate message IDs were disambiguated.")
         parent = raw.get("parent_id") if "parent_id" in raw else raw.get("parent")
-        parent_id = str(parent) if parent is not None else previous_id
+        parent_id = (str(parent) if parent is not None else None) if ("parent_id" in raw or "parent" in raw) else previous_id
         parents[source_id] = parent_id
         message = _message_from_raw(raw, source_id, parent_id, warnings)
         if message:
@@ -301,7 +307,7 @@ def parse_export(data: Any) -> list[Chat]:
                    and isinstance(node["message"].get("author"), dict) for node in item["mapping"].values()):
                 raise ConversionError("This looks like a ChatGPT export. Open WebUI can import it directly.")
             chats.append(_parse_mapping(item, index))
-        elif isinstance(item.get("chat_messages") or item.get("messages"), list):
+        elif isinstance(item.get("chat_messages"), list) or isinstance(item.get("messages"), list):
             chats.append(_parse_flat(item, index))
         else:
             unsupported += 1
@@ -313,29 +319,153 @@ def parse_export(data: Any) -> list[Chat]:
     return chats
 
 
-def load_export_bytes(payload: bytes, filename: str = "conversations.json") -> list[Chat]:
-    if len(payload) > MAX_INPUT_BYTES:
-        raise ConversionError("File is too large (maximum 128 MiB).")
-    if zipfile.is_zipfile(io.BytesIO(payload)):
-        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-            candidates = [entry for entry in archive.infolist()
-                          if not entry.is_dir()
-                          and PurePosixPath(entry.filename).name.lower() == "conversations.json"]
-            if not candidates:
-                raise ConversionError("ZIP archive does not contain conversations.json.")
-            candidates.sort(key=lambda e: (len(PurePosixPath(e.filename).parts), e.filename))
-            entry = candidates[0]
-            if entry.file_size > MAX_INPUT_BYTES:
-                raise ConversionError("conversations.json in ZIP is too large.")
-            with archive.open(entry) as source:
-                payload = source.read(MAX_INPUT_BYTES + 1)
-            if len(payload) > MAX_INPUT_BYTES:
-                raise ConversionError("Decompressed file exceeds size limit.")
+def _decode_json(payload: bytes) -> Any:
     try:
-        data = json.loads(payload.decode("utf-8-sig"))
+        return json.loads(payload.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ConversionError("Invalid UTF-8 JSON export.") from exc
-    return parse_export(data)
+
+
+def _read_json_entry(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> Any:
+    if entry.file_size > MAX_INPUT_BYTES:
+        raise ConversionError(f"JSON entry exceeds 128 MiB: {entry.filename}")
+    try:
+        with archive.open(entry) as source:
+            payload = source.read(MAX_INPUT_BYTES + 1)
+    except (OSError, RuntimeError, zipfile.BadZipFile, NotImplementedError) as exc:
+        raise ConversionError(f"Cannot read ZIP entry: {entry.filename}") from exc
+    if len(payload) > MAX_INPUT_BYTES:
+        raise ConversionError("Decompressed JSON exceeds size limit.")
+    return _decode_json(payload)
+
+
+class IndexedArchive:
+    """A v3 catalog: keep the ZIP in memory and decode only requested sessions."""
+
+    def __init__(self, payload: bytes, archive: zipfile.ZipFile,
+                 index_entry: zipfile.ZipInfo):
+        self.payload = payload
+        root = str(PurePosixPath(index_entry.filename).parent)
+        prefix = "" if root == "." else root + "/"
+        entries: dict[str, zipfile.ZipInfo] = {}
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            if entry.filename in entries:
+                raise ConversionError("Duplicate ZIP entry names.")
+            entries[entry.filename] = entry
+        manifest = entries.get(prefix + "manifest.json")
+        if manifest is None:
+            raise ConversionError("DeepSeek v3 ZIP is missing manifest.json.")
+        version = _read_json_entry(archive, manifest)
+        if not isinstance(version, dict) or version.get("export_format_version") != 3:
+            raise ConversionError("Unsupported DeepSeek archive format version (expected 3).")
+        index = _read_json_entry(archive, index_entry)
+        if not isinstance(index, list) or not index:
+            raise ConversionError("Expected a non-empty chat_session_index.json array.")
+        self.rows: list[dict[str, Any]] = []
+        self.entries: list[zipfile.ZipInfo] = []
+        ids: set[str] = set()
+        attachment_sessions = {
+            name[len(prefix + "chat_sessions/"):].split("_files/", 1)[0]
+            for name in entries
+            if name.startswith(prefix + "chat_sessions/") and "_files/" in name
+        }
+        for row in index:
+            if not isinstance(row, dict):
+                raise ConversionError("Invalid chat index row.")
+            source_id = row.get("id")
+            if not isinstance(source_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", source_id):
+                raise ConversionError("Invalid session ID in chat index.")
+            if source_id in ids:
+                raise ConversionError("Duplicate session ID in chat index.")
+            ids.add(source_id)
+            relative = f"chat_sessions/{source_id}.json"
+            if row.get("export_path") not in (None, relative, prefix + relative):
+                raise ConversionError(f"Unexpected export_path for session {source_id}.")
+            entry = entries.get(prefix + relative)
+            if entry is None:
+                raise ConversionError(f"Missing session JSON: {relative}")
+            self.entries.append(entry)
+            count = row.get("message_count")
+            self.rows.append({
+                "index": len(self.rows),
+                "source_id": source_id,
+                "title": str(row.get("title") or f"DeepSeek chat {len(self.rows) + 1}"),
+                "created_at": timestamp(row.get("inserted_at")),
+                "updated_at": timestamp(row.get("updated_at")),
+                "message_count": count if type(count) is int and count >= 0 else None,
+                "branch_count": None,
+                "leaf": None,
+                "leaves": [],
+                "warnings": ["Archive contains image attachments; binary files are not included in Open WebUI JSON export."]
+                if source_id in attachment_sessions else [],
+            })
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def __getitem__(self, index: int) -> Chat:
+        if index < 0 or index >= len(self):
+            raise IndexError(index)
+        with zipfile.ZipFile(io.BytesIO(self.payload)) as archive:
+            item = _read_json_entry(archive, self.entries[index])
+        row = self.rows[index]
+        if not isinstance(item, dict) or item.get("id") != row["source_id"] or not isinstance(item.get("messages"), list):
+            raise ConversionError(f"Invalid session JSON: {self.entries[index].filename}")
+        chat = _parse_flat(item, index)
+        chat.warnings = sorted(set(chat.warnings + row["warnings"]))
+        if not item.get("title"):
+            chat.title = row["title"]
+        if chat.created_at is None:
+            chat.created_at = row["created_at"]
+        if chat.updated_at is None:
+            chat.updated_at = row["updated_at"]
+        return chat
+
+    def validate_selection(self, indices: list[int]) -> None:
+        if sum(self.entries[i].file_size for i in indices) > MAX_INPUT_BYTES:
+            raise ConversionError("Selected session JSON exceeds 128 MiB; export fewer chats at a time.")
+
+
+def load_chat_catalog(payload: bytes) -> list[Chat] | IndexedArchive:
+    if len(payload) > MAX_UPLOAD_BYTES:
+        raise ConversionError("File is too large (maximum 512 MiB for ZIP).")
+    if zipfile.is_zipfile(io.BytesIO(payload)):
+        try:
+            with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+                files = [entry for entry in archive.infolist() if not entry.is_dir()]
+                indices = [entry for entry in files
+                           if PurePosixPath(entry.filename).name == "chat_session_index.json"]
+                if indices:
+                    if len(indices) != 1:
+                        raise ConversionError("ZIP contains multiple chat_session_index.json files.")
+                    return IndexedArchive(payload, archive, indices[0])
+                candidates = [entry for entry in files
+                              if PurePosixPath(entry.filename).name.lower() == "conversations.json"]
+                if not candidates:
+                    raise ConversionError("ZIP archive does not contain chat_session_index.json or conversations.json.")
+                candidates.sort(key=lambda e: (len(PurePosixPath(e.filename).parts), e.filename))
+                return parse_export(_read_json_entry(archive, candidates[0]))
+        except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError) as exc:
+            raise ConversionError("Invalid or unsupported ZIP archive.") from exc
+    if len(payload) > MAX_INPUT_BYTES:
+        raise ConversionError("JSON file exceeds 128 MiB.")
+    return parse_export(_decode_json(payload))
+
+
+def catalog_summaries(chats: list[Chat] | IndexedArchive) -> list[dict[str, Any]]:
+    if isinstance(chats, IndexedArchive):
+        return chats.rows
+    return [summarize_chat(chat, i) for i, chat in enumerate(chats)]
+
+
+def load_export_bytes(payload: bytes, filename: str = "conversations.json") -> list[Chat]:
+    """Compatibility API for callers that explicitly need all parsed chats."""
+    catalog = load_chat_catalog(payload)
+    if isinstance(catalog, IndexedArchive):
+        catalog.validate_selection(list(range(len(catalog))))
+    return list(catalog)
 
 
 def _render_content(msg: Message, include_thinking: bool, include_sources: bool) -> str:
@@ -413,13 +543,15 @@ def convert_chat(chat: Chat, *, leaf: str | None = None,
     return output
 
 
-def export_chats(chats: list[Chat], indices: list[int], *,
+def export_chats(chats: list[Chat] | IndexedArchive, indices: list[int], *,
                  branches: dict[str, str] | None = None, include_thinking: bool = True,
                  include_sources: bool = True, model_override: str = "") -> list[dict[str, Any]]:
     if not indices:
         raise ConversionError("Select at least one chat.")
-    if len(set(indices)) != len(indices) or any(type(i) is not int or i < 0 or i >= len(chats) for i in indices):
+    if any(type(i) is not int or i < 0 or i >= len(chats) for i in indices) or len(set(indices)) != len(indices):
         raise ConversionError("Invalid chat selection.")
+    if isinstance(chats, IndexedArchive):
+        chats.validate_selection(indices)
     return [convert_chat(chats[i], leaf=(branches or {}).get(str(i)),
                          include_thinking=include_thinking,
                          include_sources=include_sources,
@@ -431,6 +563,7 @@ def summarize_chat(chat: Chat, index: int) -> dict[str, Any]:
     chosen = chat.selected_leaf()
     return {
         "index": index,
+        "source_id": chat.source_id,
         "title": chat.title,
         "created_at": chat.created_at,
         "updated_at": chat.updated_at,

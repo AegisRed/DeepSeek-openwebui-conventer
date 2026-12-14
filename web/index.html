@@ -33,10 +33,10 @@
       </section>
 
       <section class="source-panel glass" aria-label="Source file">
-        <div class="section-heading"><span class="number">01</span><div><h2 data-i18n="sourceTitle">Load your DeepSeek archive</h2><p data-i18n="sourceHint">Choose conversations.json or the original ZIP archive.</p></div></div>
+        <div class="section-heading"><span class="number">01</span><div><h2 data-i18n="sourceTitle">Load your DeepSeek archive</h2><p data-i18n="sourceHint">Choose the original DeepSeek ZIP (v3 or legacy), or a conversation JSON.</p></div></div>
         <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a DeepSeek export file">
           <div class="upload-icon">⇧</div>
-          <div class="drop-copy"><strong data-i18n="dropTitle">Drop your export here</strong><span data-i18n="dropSubtitle">or click to browse · JSON / ZIP · up to 128 MiB</span></div>
+          <div class="drop-copy"><strong data-i18n="dropTitle">Drop your export here</strong><span data-i18n="dropSubtitle">or click to browse · JSON 128 MiB / ZIP 512 MiB</span></div>
           <button id="browseButton" type="button" class="outline-button" data-i18n="chooseFile">Choose file</button>
           <input id="fileInput" type="file" accept=".json,.zip,application/json,application/zip" hidden>
         </div>
@@ -44,7 +44,7 @@
       </section>
 
       <section id="workspace" class="workspace hidden" aria-label="Conversation selection">
-        <div class="workspace-heading"><div class="section-heading"><span class="number">02</span><div><h2 data-i18n="chooseTitle">Choose your conversations</h2><p data-i18n="chooseHint">Pick entire chats, inspect the messages, and select their active branches.</p></div></div><div id="summaryPill" class="summary-pill"></div></div>
+        <div class="workspace-heading"><div class="section-heading"><span class="number">02</span><div><h2 data-i18n="chooseTitle">Choose your conversations</h2><p data-i18n="chooseHint">No chats are selected by default. Tick only what you want to export; click a title to preview.</p></div></div><div id="summaryPill" class="summary-pill"></div></div>
         <div class="stats" id="stats"></div>
         <div class="columns">
           <div class="chat-browser glass">
