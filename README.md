@@ -1,8 +1,8 @@
-# DeepSeek → Open WebUI Converter
+# DeepSeek / ChatGPT / Open WebUI → Open WebUI Converter
 
-**Move selected DeepSeek conversations to Open WebUI with a friendly, private interface.**
+**Move selected DeepSeek, ChatGPT and Open WebUI conversations to Open WebUI with a friendly, private interface.**
 
-This is a tiny local Python app. It reads the official DeepSeek v3 ZIP (`manifest.json`, `chat_session_index.json`, `chat_sessions/*.json`) or the legacy `conversations.json`/ZIP, lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
+This is a tiny local Python app. It reads the official DeepSeek v3 ZIP (`manifest.json`, `chat_session_index.json`, `chat_sessions/*.json`) or the legacy `conversations.json`/ZIP, as well as ChatGPT, GPT Exporter and native Open WebUI exports, lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
 
 **No API keys. No dependencies. No cloud uploads.** Python 3.10+ is enough.
 
@@ -23,6 +23,21 @@ The app opens automatically in your browser. If it doesn't, use the `http://127.
 5. In Open WebUI, open **Settings → Data Controls → Import Chats** and choose the downloaded JSON.
 
 > Open WebUI adds the imported chats; it doesn't replace existing ones. Importing the same file twice will create duplicates. Make a backup before a large migration.
+
+## Select chats from an Open WebUI backup
+
+Load the JSON file from Open WebUI's Export Chats action (an array of chat records, or a single record). Newline-delimited native exports (NDJSON/JSONL) are also supported. No chats are automatically selected. Search, preview, tick one or more chats or use **Select only this chat**, then export the resulting JSON array and import it into Open WebUI.
+
+Native records are copied without transformation: IDs, message trees, active branches, metadata, tags, embedded fields and timestamps remain as exported. Branch selection is preview-only for native chats; reasoning/source/model conversion options do not affect them. External file references are preserved but their underlying files are not included. The destination Open WebUI can assign new chat IDs and may ignore or remap some metadata. Importing the same selected chat twice can still duplicate it; this tool does not compare against the destination database.
+
+CLI: `python app.py --input openwebui-export.json --output selected.json --indices 3` (0-based).
+
+## ChatGPT imports
+
+- Official ChatGPT JSON (single conversation or array) and ZIP archives with conversations.json or numbered conversations-*.json files.
+- GPT Exporter single-chat JSON: the raw conversation.mapping tree is used, not the flattened normalized messages.
+- Visible user/assistant text, message timestamps, model identifiers and the current branch are preserved. Hidden/system/tool messages and reasoning summaries are omitted; links embedded in text remain unchanged. Binary attachments and ChatGPT-specific rich UI are not restored.
+- The same selection, preview, branch picker and model override work with both providers.
 
 ## What is preserved?
 

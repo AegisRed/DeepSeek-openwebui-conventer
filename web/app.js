@@ -5,11 +5,12 @@ const translations = {
   en: {
     local: "100% local", eyebrow: "THE CONVERSATION MIGRATOR",
     headline: "Your conversations.<br><span>Your next workspace.</span>",
-    subhead: "Move the chats that matter from DeepSeek to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
-    sourceTitle: "Load your DeepSeek archive", sourceHint: "Choose the original DeepSeek ZIP (v3 or legacy), or a conversation JSON.",
-    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON 128 MiB / ZIP 512 MiB", chooseFile: "Choose file",
+    subhead: "Move the chats that matter from DeepSeek, ChatGPT or Open WebUI to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
+    sourceTitle: "Load a conversation export", sourceHint: "DeepSeek, ChatGPT, GPT Exporter or Open WebUI JSON/NDJSON; original ZIP archives are also supported.",
+    dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON / NDJSON 128 MiB · ZIP 512 MiB", chooseFile: "Choose file",
     waiting: "Waiting for an archive", privacy: "Processed on localhost. Never uploaded to a cloud.",
     chooseTitle: "Choose your conversations", chooseHint: "No chats are selected by default. Tick only what you want to export; click a title to preview.",
+    nativeHint: "Open WebUI selection only: original records are preserved; nothing is selected by default.", nativeBranchHint: "Preview only; the original active branch is preserved.", selectOnly: "Select only this chat",
     conversations: "Conversations", search: "Search conversations...", selectVisible: "Select visible", clear: "Clear",
     sort: "Sort", recent: "Recent", oldest: "Oldest", titleSort: "Title", previewLabel: "CONVERSATION PREVIEW",
     pickPreview: "Select a chat to preview", branch: "Active branch", branchHint: "All branches are preserved. This chooses the one Open WebUI opens first.",
@@ -24,18 +25,19 @@ const translations = {
     fileTooLarge: "ZIP files must be 512 MiB or smaller; JSON files 128 MiB.", loadFailed: "Couldn't load this export.",
     exportFailed: "Couldn't export these chats.", exportSuccess: "Import JSON downloaded. You're ready!",
     chooseAtLeastOne: "Choose at least one conversation.", branchNumber: "Branch", active: "active",
-    user: "You", assistant: "DeepSeek", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
+    user: "You", assistant: "Assistant", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
     warning: "Note", selectedReady: "conversations will be exported", none: "No chats selected",
-    chooseAnother: "Choose another DeepSeek JSON or ZIP export", exportName: "openwebui-import.json"
+    chooseAnother: "Choose another conversation export", exportName: "openwebui-import.json"
   },
   ru: {
     local: "100% локально", eyebrow: "ПЕРЕНОС ПЕРЕПИСОК",
     headline: "Твои диалоги.<br><span>Новая площадка.</span>",
-    subhead: "Перенеси нужные чаты из DeepSeek в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
-    sourceTitle: "Загрузи архив DeepSeek", sourceHint: "Выбери исходный ZIP DeepSeek (v3 или старый) либо JSON переписки.",
-    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON 128 МиБ / ZIP 512 МиБ", chooseFile: "Выбрать файл",
+    subhead: "Перенеси нужные чаты из DeepSeek, ChatGPT или Open WebUI в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
+    sourceTitle: "Загрузи экспорт переписок", sourceHint: "DeepSeek, ChatGPT, GPT Exporter или Open WebUI JSON/NDJSON; также поддерживаются исходные ZIP-архивы.",
+    dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON / NDJSON 128 МиБ · ZIP 512 МиБ", chooseFile: "Выбрать файл",
     waiting: "Ожидание файла", privacy: "Обработка на localhost. Никаких облачных загрузок.",
     chooseTitle: "Выбери переписки", chooseHint: "Изначально ничего не выбрано. Отметь нужные чаты, а для предпросмотра нажми на название.",
+    nativeHint: "Выбор чатов Open WebUI: исходные записи сохраняются без изменений; по умолчанию ничего не выбрано.", nativeBranchHint: "Только предпросмотр; исходная активная ветка сохраняется.", selectOnly: "Выбрать только этот чат",
     conversations: "Диалоги", search: "Поиск по названию...", selectVisible: "Выбрать видимые", clear: "Снять выбор",
     sort: "Порядок", recent: "Новые", oldest: "Старые", titleSort: "Название", previewLabel: "ПРЕДПРОСМОТР ДИАЛОГА",
     pickPreview: "Выбери чат для просмотра", branch: "Активная ветка", branchHint: "Все ветки сохраняются. Здесь выбирается та, что откроется первой в Open WebUI.",
@@ -50,9 +52,9 @@ const translations = {
     fileTooLarge: "Максимальный размер ZIP — 512 МиБ, JSON — 128 МиБ.", loadFailed: "Не получилось открыть экспорт.",
     exportFailed: "Не получилось экспортировать чаты.", exportSuccess: "JSON скачан. Можно импортировать!",
     chooseAtLeastOne: "Отметь хотя бы один чат.", branchNumber: "Ветка", active: "активна",
-    user: "Ты", assistant: "DeepSeek", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
+    user: "Ты", assistant: "Ассистент", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
     warning: "Важно", selectedReady: "диалогов попадут в экспорт", none: "Нет выбранных чатов",
-    chooseAnother: "Выбрать другой JSON или ZIP от DeepSeek", exportName: "openwebui-import.json"
+    chooseAnother: "Выбрать другой экспорт переписок", exportName: "openwebui-import.json"
   }
 };
 
@@ -103,7 +105,7 @@ function setBusy(busy) {
 
 async function loadFile(file) {
   if (!file || state.busy) return;
-  if (file.size > 512 * 1024 * 1024 || (/\.json$/i.test(file.name) && file.size > 128 * 1024 * 1024)) return toast(t("fileTooLarge"), true);
+  if (file.size > 512 * 1024 * 1024 || (/\.(json|ndjson|jsonl)$/i.test(file.name) && file.size > 128 * 1024 * 1024)) return toast(t("fileTooLarge"), true);
   setBusy(true);
   const status = $("fileStatus");
   status.className = "file-status";
@@ -153,6 +155,10 @@ function renderStats() {
     item.append(node("div", "value", typeof value === "number" ? value.toLocaleString() : value), node("div", "label", label));
     return item;
   }));
+  const nativeOnly = state.chats.length > 0 && state.chats.every((chat) => chat.provider === "openwebui");
+  $("conversionSettings").classList.toggle("hidden", nativeOnly);
+  $("nativeHint").classList.toggle("hidden", !state.chats.some((chat) => chat.provider === "openwebui"));
+  $("selectOnly").disabled = state.active === null || (state.chats[state.active]?.message_count === 0 && state.chats[state.active]?.provider !== "openwebui");
   $("summaryPill").textContent = `${state.chats.length} ${t("ready")}`;
   $("selectedCount").textContent = `${state.selected.size} ${t("selectedShort")}`;
   $("exportSummary").textContent = state.selected.size ? `${state.selected.size} ${t("selectedReady")}` : t("none");
@@ -168,6 +174,7 @@ function toggleSelected(index) {
 
 function chooseActive(index) {
   state.active = index;
+  renderStats();
   renderList();
   renderPreview();
 }
@@ -183,7 +190,7 @@ function renderList() {
     row.addEventListener("keydown", (event) => { if (event.target === row && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); chooseActive(chat.index); } });
     const tick = node("button", "tick", "✓");
     tick.type = "button";
-    tick.disabled = chat.message_count === 0;
+    tick.disabled = chat.message_count === 0 && chat.provider !== "openwebui";
     tick.setAttribute("role", "checkbox");
     tick.setAttribute("aria-checked", String(state.selected.has(chat.index)));
     tick.setAttribute("aria-label", `${t("selected")}: ${chat.title}`);
@@ -202,9 +209,10 @@ function renderList() {
 
 function renderPreviewHeader(chat) {
   $("previewTitle").textContent = chat.title;
-  $("previewCount").textContent = `${chat.message_count} ${t("msgs")}`;
+  $("previewCount").textContent = `${chat.message_count ?? "—"} ${t("msgs")}`;
   const branchControls = $("branchControls");
   branchControls.classList.toggle("hidden", chat.branch_count <= 1);
+  $("branchHint").textContent = t(chat.provider === "openwebui" ? "nativeBranchHint" : "branchHint");
   const branchSelect = $("branchSelect");
   branchSelect.replaceChildren();
   chat.leaves.forEach((leaf, i) => {
@@ -238,7 +246,7 @@ async function renderPreview() {
     if (generation !== state.previewRequest) return;
     state.chats[chat.index] = data.chat;
     if (!state.branches[chat.index] && data.chat.leaf !== null) state.branches[chat.index] = data.chat.leaf;
-    if (data.chat.message_count === 0) state.selected.delete(chat.index);
+    if (data.chat.message_count === 0 && data.chat.provider !== "openwebui") state.selected.delete(chat.index);
     renderStats();
     renderList();
     renderPreviewHeader(data.chat);
@@ -307,7 +315,8 @@ $("fileInput").addEventListener("change", (event) => loadFile(event.target.files
 $("dropzone").addEventListener("drop", (event) => loadFile(event.dataTransfer.files?.[0]));
 $("searchInput").addEventListener("input", renderList);
 $("sortSelect").addEventListener("change", renderList);
-$("selectVisible").addEventListener("click", () => { getVisibleChats().filter((chat) => chat.message_count !== 0).forEach((chat) => state.selected.add(chat.index)); renderStats(); renderList(); });
+$("selectVisible").addEventListener("click", () => { getVisibleChats().filter((chat) => chat.message_count !== 0 || chat.provider === "openwebui").forEach((chat) => state.selected.add(chat.index)); renderStats(); renderList(); });
+$("selectOnly").addEventListener("click", () => { if (state.active !== null && (state.chats[state.active].message_count !== 0 || state.chats[state.active].provider === "openwebui")) { state.selected = new Set([state.active]); renderStats(); renderList(); } });
 $("clearSelection").addEventListener("click", () => { state.selected.clear(); renderStats(); renderList(); });
 $("branchSelect").addEventListener("change", () => { state.branches[state.active] = $("branchSelect").value; renderPreview(); });
 $("exportButton").addEventListener("click", downloadExport);

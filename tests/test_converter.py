@@ -106,7 +106,7 @@ class ParseTests(unittest.TestCase):
         with self.assertRaises(ConversionError):
             load_export_bytes(b"{garbage")
         with self.assertRaises(ConversionError):
-            parse_export([{"mapping": {"1": {"message": {"author": {"role": "user"}, "content": {"parts": ["hi"]}}}}}])
+            parse_export([{"unrelated": "data"}])
         with self.assertRaises(ConversionError):
             export_chats([self.chat], [0, 0])
         with self.assertRaises(ConversionError):
@@ -117,6 +117,112 @@ class ParseTests(unittest.TestCase):
             {"type": "REQUEST", "content": "Here is my report"}, {"type": "FILE", "name": "report.pdf"}]}]}
         chat = parse_export(item)[0]
         self.assertTrue(any("Attachment" in warning for warning in chat.warnings))
+
+
+def chatgpt_export():
+    def node(key, parent, role, text, **extra):
+        return {"id": key, "parent": parent, "message": {
+            "author": {"role": role}, "content": {"content_type": "text", "parts": [text]},
+            "create_time": 1797240000.5, "recipient": "all", **extra}}
+    return {
+        "conversation_id": "synthetic-gpt", "title": "Synthetic ChatGPT",
+        "create_time": 1797240000.2, "update_time": 1797240300.9,
+        "default_model_slug": "gpt-demo", "current_node": "a",
+        "mapping": {
+            "root": {"id": "root", "parent": None, "message": None},
+            "u": node("u", "root", "user", "Hello"),
+            "hidden": node("hidden", "u", "assistant", "Hidden", metadata={"is_visually_hidden_from_conversation": True}),
+            "tool": node("tool", "hidden", "tool", "Service"),
+            "a": node("a", "tool", "assistant", "Visible A", metadata={"model_slug": "gpt-custom"}),
+            "b": node("b", "u", "assistant", "Visible B"),
+        }}
+
+
+class ChatGPTTests(unittest.TestCase):
+    def test_raw_and_wrapped_tree(self):
+        raw = chatgpt_export()
+        for data in (raw, [raw], {"exporter": "GPT Exporter", "conversation": raw,
+                                 "normalized": {"messages": []}}):
+            chat = parse_export(data)[0]
+            self.assertEqual(chat.provider, "chatgpt")
+            self.assertEqual(chat.created_at, 1797240000)
+            self.assertEqual(chat.updated_at, 1797240300)
+            self.assertEqual(set(chat.messages), {"u", "a", "b"})
+            self.assertEqual(set(chat.leaves()), {"a", "b"})
+            self.assertEqual(chat.selected_leaf(), "a")
+            self.assertEqual(chat.messages["a"].parent_id, "u")
+            result = convert_chat(chat)["chat"]
+            self.assertEqual(set(result["models"]), {"gpt-custom", "gpt-demo"})
+            history = result["history"]
+            self.assertEqual(history["messages"][history["currentId"]]["content"], "Visible A")
+            self.assertEqual(len(history["messages"]), 3)
+            self.assertEqual(convert_chat(chat, model_override="local")["chat"]["models"], ["local"])
+
+    def test_split_zip(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            for i in range(2):
+                chat = chatgpt_export()
+                chat["conversation_id"] += str(i)
+                archive.writestr(f"export/conversations-{i:03}.json", json.dumps([chat]))
+        self.assertEqual(len(load_export_bytes(stream.getvalue())), 2)
+
+    def test_skipped_active_node_and_attachments(self):
+        raw = chatgpt_export()
+        raw["current_node"] = "tool"
+        raw["mapping"]["u"]["message"]["content"]["parts"].append({"content_type": "image_asset_pointer"})
+        chat = parse_export(raw)[0]
+        self.assertEqual(chat.selected_leaf(), "u")
+        self.assertTrue(any("Attachment" in warning for warning in chat.warnings))
+
+
+def openwebui_record(key="native-1"):
+    return {
+        "id": key, "user_id": "synthetic-user", "title": f"Native {key}",
+        "created_at": 1797240000, "updated_at": 1797240300,
+        "meta": {"tags": ["test"], "unknown": {"keep": True}},
+        "pinned": True, "archived": False, "folder_id": "folder",
+        "chat": {"title": f"Native {key}", "models": ["local"],
+                 "history": {"currentId": "a", "messages": {
+                     "u": {"id": "u", "parentId": None, "childrenIds": ["a", "b"], "role": "user", "content": "Question"},
+                     "a": {"id": "a", "parentId": "u", "childrenIds": [], "role": "assistant", "content": "Answer A", "model": "local", "sources": [{"x": 1}]},
+                     "b": {"id": "b", "parentId": "u", "childrenIds": [], "role": "assistant", "content": "Answer B", "model": "local"},
+                 }}, "messages": [{"id": "u", "content": "Question"}, {"id": "a", "content": "Answer A"}],
+                 "files": [{"id": "external-file"}]},
+        "extra": {"opaque": [1, 2]},
+    }
+
+
+class NativeOpenWebUITests(unittest.TestCase):
+    def test_select_one_without_changes(self):
+        records = [openwebui_record("first"), openwebui_record("second"), openwebui_record("third")]
+        chats = load_export_bytes(json.dumps(records).encode())
+        self.assertEqual(len(chats), 3)
+        self.assertEqual(chats[1].provider, "openwebui")
+        self.assertEqual(chats[1].selected_leaf(), "a")
+        self.assertEqual([m.content for m in chats[1].path("b")], ["Question", "Answer B"])
+        result = export_chats(chats, [1], branches={"1": "b"}, include_thinking=False,
+                              include_sources=False, model_override="ignored")
+        self.assertEqual(result, [records[1]])
+        result[0]["chat"]["history"]["messages"]["a"]["content"] = "changed"
+        self.assertEqual(export_chats(chats, [1]), [records[1]])
+
+    def test_native_variants(self):
+        first, second = openwebui_record(), openwebui_record("native-2")
+        for data in (first, {"chats": [first]}, [first]):
+            self.assertEqual(export_chats(parse_export(data), [0]), [first])
+        ndjson = "\n".join(json.dumps(record) for record in (first, second))
+        self.assertEqual(export_chats(load_export_bytes(ndjson.encode()), [1]), [second])
+        with self.assertRaises(ConversionError):
+            load_export_bytes((ndjson + "\n{}").encode())
+
+    def test_empty_native_chat_is_preserved(self):
+        record = openwebui_record()
+        record["chat"]["history"] = {"currentId": None, "messages": {}}
+        record["chat"]["messages"] = []
+        chat = parse_export(record)[0]
+        self.assertEqual(chat.messages, {})
+        self.assertEqual(export_chats([chat], [0]), [record])
 
 
 class HttpTests(unittest.TestCase):
@@ -153,6 +259,16 @@ class HttpTests(unittest.TestCase):
             exported = json.loads(response.read())
         self.assertEqual(len(exported), 1)
         self.assertEqual(len(exported[0]["chat"]["history"]["messages"]), 4)
+
+    def test_native_selection_http(self):
+        first, second = openwebui_record(), openwebui_record("native-2")
+        with self.request("/api/load", json.dumps([first, second]).encode()) as response:
+            loaded = json.loads(response.read())
+        self.assertEqual([chat["provider"] for chat in loaded["chats"]], ["openwebui", "openwebui"])
+        with self.request("/api/preview?index=1&leaf=b") as response:
+            self.assertEqual(json.loads(response.read())["messages"][-1]["content"], "Answer B")
+        with self.request("/api/export", json.dumps({"indices": [1]}).encode()) as response:
+            self.assertEqual(json.loads(response.read()), [second])
 
     def test_origin_protection_and_assets(self):
         with self.request("/index.html") as response:

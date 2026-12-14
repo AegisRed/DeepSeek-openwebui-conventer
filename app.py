@@ -1,4 +1,4 @@
-"""Local DeepSeek → Open WebUI converter with a browser-based interface."""
+"""Local DeepSeek / ChatGPT → Open WebUI converter with a browser-based interface."""
 
 from __future__ import annotations
 
@@ -159,8 +159,8 @@ class ConverterHandler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Convert DeepSeek exports to Open WebUI chats.")
-    parser.add_argument("--input", type=Path, help="Convert a JSON/ZIP export from the command line.")
+    parser = argparse.ArgumentParser(description="Convert DeepSeek and ChatGPT exports or select native Open WebUI chats to Open WebUI chats.")
+    parser.add_argument("--input", type=Path, help="Convert a JSON/NDJSON/ZIP export from the command line.")
     parser.add_argument("--output", type=Path, help="Output JSON path for --input.")
     parser.add_argument("--list", action="store_true", help="List chat indices and titles without converting.")
     parser.add_argument("--indices", help="0-based chat indices separated by commas (default: all).")
@@ -199,7 +199,7 @@ def main() -> None:
         parser.error("--port must be between 0 and 65535")
     with ConverterServer(("127.0.0.1", args.port)) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"DeepSeek → Open WebUI converter: {url}")
+        print(f"DeepSeek / ChatGPT → Open WebUI converter: {url}")
         print("Local-only: no chats are uploaded to an external service. Ctrl+C to stop.")
         if not args.no_browser:
             threading.Timer(0.4, lambda: webbrowser.open(url)).start()
