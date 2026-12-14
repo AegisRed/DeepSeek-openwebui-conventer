@@ -1,8 +1,8 @@
-# DeepSeek → Open WebUI Converter
+# DeepSeek / ChatGPT → Open WebUI Converter
 
-**Move selected DeepSeek conversations to Open WebUI with a friendly, private interface.**
+**Move selected DeepSeek and ChatGPT conversations to Open WebUI with a friendly, private interface.**
 
-This is a tiny local Python app. It reads your DeepSeek `conversations.json` (or the original ZIP archive), lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
+This is a tiny local Python app. It reads your DeepSeek or ChatGPT `conversations.json` (or the original ZIP archive), lets you search and preview your chats, and downloads a JSON file in [Open WebUI's native import format](https://docs.openwebui.com/features/chat-conversations/data-controls/import-export/).
 
 **No API keys. No dependencies. No cloud uploads.** Python 3.10+ is enough.
 
@@ -24,6 +24,13 @@ The app opens automatically in your browser. If it doesn't, use the `http://127.
 
 > Open WebUI adds the imported chats; it doesn't replace existing ones. Importing the same file twice will create duplicates. Make a backup before a large migration.
 
+## ChatGPT imports
+
+- Official ChatGPT JSON (single conversation or array) and ZIP archives with conversations.json or numbered conversations-*.json files.
+- GPT Exporter single-chat JSON: the raw conversation.mapping tree is used, not the flattened normalized messages.
+- Visible user/assistant text, message timestamps, model identifiers and the current branch are preserved. Hidden/system/tool messages and reasoning summaries are omitted; links embedded in text remain unchanged. Binary attachments and ChatGPT-specific rich UI are not restored.
+- The same selection, preview, branch picker and model override work with both providers.
+
 ## What is preserved?
 
 | Feature | Handling |
@@ -39,7 +46,7 @@ The app opens automatically in your browser. If it doesn't, use the `http://127.
 | Binary file/image attachments | **Not imported** (often missing from DeepSeek's JSON export) |
 | Other unsupported fragment types | Skipped with an in-app warning when text would otherwise be lost |
 
-The converter handles DeepSeek's official `mapping → message → fragments` export shape and the alternate `chat_messages`/flat `messages` JSON shape used by some exporters. Unsupported files are rejected with an error; the app does not silently treat unrelated chat formats as DeepSeek.
+The converter handles DeepSeek's official `mapping → message → fragments` export shape and the alternate `chat_messages`/flat `messages` JSON shape used by some exporters. ChatGPT mapping exports are recognized separately. Unsupported files are rejected when no supported conversations are found.
 
 **Note on branches:** An export may not identify which reply you were looking at last. The tool defaults to the latest leaf and lets you choose any other leaf. Both branches still appear in the imported conversation tree.
 

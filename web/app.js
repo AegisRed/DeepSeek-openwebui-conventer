@@ -5,8 +5,8 @@ const translations = {
   en: {
     local: "100% local", eyebrow: "THE CONVERSATION MIGRATOR",
     headline: "Your conversations.<br><span>Your next workspace.</span>",
-    subhead: "Move the chats that matter from DeepSeek to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
-    sourceTitle: "Load your DeepSeek archive", sourceHint: "Choose conversations.json or the original ZIP archive.",
+    subhead: "Move the chats that matter from DeepSeek or ChatGPT to Open WebUI. Browse, preview, choose branches and export — without sending your data anywhere.",
+    sourceTitle: "Load a DeepSeek or ChatGPT export", sourceHint: "Choose a JSON file (including GPT Exporter) or the original ZIP archive.",
     dropTitle: "Drop your export here", dropSubtitle: "or click to browse · JSON / ZIP · up to 128 MiB", chooseFile: "Choose file",
     waiting: "Waiting for an archive", privacy: "Processed on localhost. Never uploaded to a cloud.",
     chooseTitle: "Choose your conversations", chooseHint: "Pick entire chats, inspect the messages, and select their active branches.",
@@ -24,15 +24,15 @@ const translations = {
     fileTooLarge: "Files must be 128 MiB or smaller.", loadFailed: "Couldn't load this export.",
     exportFailed: "Couldn't export these chats.", exportSuccess: "Import JSON downloaded. You're ready!",
     chooseAtLeastOne: "Choose at least one conversation.", branchNumber: "Branch", active: "active",
-    user: "You", assistant: "DeepSeek", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
+    user: "You", assistant: "Assistant", thinking: "DeepSeek reasoning", hiddenMessages: "earlier messages hidden in preview",
     warning: "Note", selectedReady: "conversations will be exported", none: "No chats selected",
-    chooseAnother: "Choose another DeepSeek JSON or ZIP export", exportName: "openwebui-import.json"
+    chooseAnother: "Choose another DeepSeek or ChatGPT JSON or ZIP export", exportName: "openwebui-import.json"
   },
   ru: {
     local: "100% локально", eyebrow: "ПЕРЕНОС ПЕРЕПИСОК",
     headline: "Твои диалоги.<br><span>Новая площадка.</span>",
-    subhead: "Перенеси нужные чаты из DeepSeek в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
-    sourceTitle: "Загрузи архив DeepSeek", sourceHint: "Выбери conversations.json или исходный ZIP-архив.",
+    subhead: "Перенеси нужные чаты из DeepSeek или ChatGPT в Open WebUI. Поиск, предпросмотр, выбор веток и экспорт — без передачи переписок куда-либо.",
+    sourceTitle: "Загрузи экспорт DeepSeek или ChatGPT", sourceHint: "Выбери JSON (включая GPT Exporter) или исходный ZIP-архив.",
     dropTitle: "Перетащи экспорт сюда", dropSubtitle: "или выбери файл · JSON / ZIP · до 128 МиБ", chooseFile: "Выбрать файл",
     waiting: "Ожидание файла", privacy: "Обработка на localhost. Никаких облачных загрузок.",
     chooseTitle: "Выбери переписки", chooseHint: "Отметь чаты, просмотри сообщения и выбери активные ветки.",
@@ -50,9 +50,9 @@ const translations = {
     fileTooLarge: "Максимальный размер файла — 128 МиБ.", loadFailed: "Не получилось открыть экспорт.",
     exportFailed: "Не получилось экспортировать чаты.", exportSuccess: "JSON скачан. Можно импортировать!",
     chooseAtLeastOne: "Отметь хотя бы один чат.", branchNumber: "Ветка", active: "активна",
-    user: "Ты", assistant: "DeepSeek", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
+    user: "Ты", assistant: "Ассистент", thinking: "Размышления DeepSeek", hiddenMessages: "ранних сообщений скрыто в предпросмотре",
     warning: "Важно", selectedReady: "диалогов попадут в экспорт", none: "Нет выбранных чатов",
-    chooseAnother: "Выбрать другой JSON или ZIP от DeepSeek", exportName: "openwebui-import.json"
+    chooseAnother: "Выбрать другой JSON или ZIP от DeepSeek или ChatGPT", exportName: "openwebui-import.json"
   }
 };
 

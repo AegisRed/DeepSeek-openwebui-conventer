@@ -1,4 +1,4 @@
-"""Convert DeepSeek conversation exports to Open WebUI's native chat schema.
+"""Convert DeepSeek and ChatGPT conversation exports to Open WebUI's native chat schema.
 
 Standard-library only. No accounts, network requests, or changes to input files.
 """
@@ -24,7 +24,7 @@ CONTENT_TYPES = {"REQUEST", "RESPONSE", "TEXT"}
 
 
 class ConversionError(ValueError):
-    """Input cannot be safely recognized as a supported DeepSeek export."""
+    """Input cannot be safely recognized as a supported conversation export."""
 
 
 @dataclass(slots=True)
@@ -48,6 +48,9 @@ class Chat:
     messages: dict[str, Message]
     active_leaf: str | None = None
     warnings: list[str] = field(default_factory=list)
+
+    provider: str = "deepseek"
+    default_model: str = "deepseek-chat"
 
     def leaves(self) -> list[str]:
         parents = {msg.parent_id for msg in self.messages.values() if msg.parent_id}
@@ -232,7 +235,12 @@ def _parse_mapping(item: dict[str, Any], index: int) -> Chat:
         active = active.get("id")
     if active is not None:
         active = str(active)
+    seen: set[str] = set()
     while active and active not in messages:
+        if active in seen:
+            active = None
+            break
+        seen.add(active)
         active = parents.get(active)
     return _make_chat(item, index, messages, active, warnings)
 
@@ -279,7 +287,89 @@ def _make_chat(item: dict[str, Any], index: int, messages: dict[str, Message],
     return Chat(source_id, title, created, updated, messages, active, sorted(set(warnings)))
 
 
+def _is_chatgpt(item: dict[str, Any]) -> bool:
+    mapping = item.get("mapping")
+    return isinstance(mapping, dict) and any(
+        isinstance(node, dict) and isinstance(node.get("message"), dict)
+        and isinstance(node["message"].get("author"), dict)
+        and isinstance(node["message"].get("content"), dict)
+        and ("parts" in node["message"]["content"] or "content_type" in node["message"]["content"])
+        for node in mapping.values()
+    )
+
+
+def _parse_chatgpt(item: dict[str, Any], index: int) -> Chat:
+    """Import visible messages; reconnect branches around service/hidden nodes."""
+    messages: dict[str, Message] = {}
+    parents: dict[str, str | None] = {}
+    warnings: list[str] = []
+    default_model = item.get("default_model_slug") or "chatgpt"
+    if not isinstance(default_model, str):
+        default_model = "chatgpt"
+    for key, node in item["mapping"].items():
+        if not isinstance(node, dict):
+            continue
+        key = str(key)
+        parent = node.get("parent")
+        parents[key] = str(parent) if parent is not None else None
+        raw = node.get("message")
+        if not isinstance(raw, dict):
+            continue
+        author = raw.get("author")
+        role = author.get("role") if isinstance(author, dict) else None
+        meta = raw.get("metadata")
+        meta = meta if isinstance(meta, dict) else {}
+        if role not in {"user", "assistant"} or meta.get("is_visually_hidden_from_conversation"):
+            continue
+        if raw.get("recipient") not in (None, "all") or raw.get("channel") in {"analysis", "commentary"}:
+            continue
+        content = raw.get("content")
+        if not isinstance(content, dict):
+            continue
+        kind = content.get("content_type")
+        if kind in {"thoughts", "reasoning_recap", "code", "execution_output", "tether_browsing_display", "tether_quote"}:
+            continue
+        if kind not in (None, "text", "multimodal_text"):
+            warnings.append("Unsupported ChatGPT content types were skipped.")
+            continue
+        parts = content.get("parts")
+        text = _text(parts) if isinstance(parts, list) else _text(content.get("text"))
+        if meta.get("attachments") or (isinstance(parts, list) and any(
+            isinstance(part, dict) and not isinstance(part.get("text"), str) for part in parts
+        )):
+            warnings.append("Attachment references were found; binary files cannot be restored from the JSON dump.")
+        if not text.strip():
+            continue
+        model = meta.get("model_slug") or meta.get("resolved_model_slug") or raw.get("model_slug") or default_model
+        messages[key] = Message(
+            source_id=key, parent_id=parents[key], role=role, content=text,
+            timestamp=timestamp(raw.get("create_time")),
+            model=model if isinstance(model, str) else default_model,
+        )
+    if not messages:
+        raise ConversionError("ChatGPT conversation contains no visible text messages.")
+    _normalize_parents(messages, parents)
+    active = item.get("current_node")
+    active = str(active) if active is not None else None
+    seen: set[str] = set()
+    while active is not None and active not in messages:
+        if active in seen:
+            active = None
+            break
+        seen.add(active)
+        active = parents.get(active)
+    return Chat(
+        str(item.get("conversation_id") or item.get("id") or f"chatgpt-index-{index}"),
+        str(item.get("title") or f"ChatGPT chat {index + 1}"),
+        timestamp(item.get("create_time")),
+        timestamp(item.get("update_time")),
+        messages, active, sorted(set(warnings)), "chatgpt", default_model,
+    )
+
+
 def parse_export(data: Any) -> list[Chat]:
+    if isinstance(data, dict) and isinstance(data.get("conversation"), dict):
+        data = data["conversation"]  # GPT Exporter: preserve raw mapping, not normalized.messages.
     if isinstance(data, dict) and isinstance(data.get("conversations"), list):
         data = data["conversations"]
     elif isinstance(data, dict) and isinstance(data.get("data"), list):
@@ -289,7 +379,7 @@ def parse_export(data: Any) -> list[Chat]:
     if isinstance(data, dict):
         data = [data]
     if not isinstance(data, list) or not data:
-        raise ConversionError("Expected a non-empty DeepSeek conversations array.")
+        raise ConversionError("Expected a non-empty conversations array.")
     chats: list[Chat] = []
     unsupported = 0
     for index, item in enumerate(data):
@@ -297,16 +387,16 @@ def parse_export(data: Any) -> list[Chat]:
             unsupported += 1
             continue
         if isinstance(item.get("mapping"), dict):
-            if any(isinstance(node, dict) and isinstance(node.get("message"), dict)
-                   and isinstance(node["message"].get("author"), dict) for node in item["mapping"].values()):
-                raise ConversionError("This looks like a ChatGPT export. Open WebUI can import it directly.")
-            chats.append(_parse_mapping(item, index))
+            if _is_chatgpt(item):
+                chats.append(_parse_chatgpt(item, index))
+            else:
+                chats.append(_parse_mapping(item, index))
         elif isinstance(item.get("chat_messages") or item.get("messages"), list):
             chats.append(_parse_flat(item, index))
         else:
             unsupported += 1
     if not chats:
-        raise ConversionError("No supported DeepSeek conversations found (mapping or chat_messages).")
+        raise ConversionError("No supported DeepSeek or ChatGPT conversations found.")
     if unsupported:
         for chat in chats:
             chat.warnings.append(f"{unsupported} unrecognized item(s) in the export were ignored.")
@@ -319,18 +409,32 @@ def load_export_bytes(payload: bytes, filename: str = "conversations.json") -> l
     if zipfile.is_zipfile(io.BytesIO(payload)):
         with zipfile.ZipFile(io.BytesIO(payload)) as archive:
             candidates = [entry for entry in archive.infolist()
-                          if not entry.is_dir()
-                          and PurePosixPath(entry.filename).name.lower() == "conversations.json"]
+                          if not entry.is_dir() and re.fullmatch(
+                              r"conversations(?:[-_]\d+)?\.json",
+                              PurePosixPath(entry.filename).name.lower())]
             if not candidates:
-                raise ConversionError("ZIP archive does not contain conversations.json.")
+                raise ConversionError("ZIP archive does not contain conversations JSON files.")
             candidates.sort(key=lambda e: (len(PurePosixPath(e.filename).parts), e.filename))
-            entry = candidates[0]
-            if entry.file_size > MAX_INPUT_BYTES:
-                raise ConversionError("conversations.json in ZIP is too large.")
-            with archive.open(entry) as source:
-                payload = source.read(MAX_INPUT_BYTES + 1)
-            if len(payload) > MAX_INPUT_BYTES:
-                raise ConversionError("Decompressed file exceeds size limit.")
+            directory = PurePosixPath(candidates[0].filename).parent
+            candidates = [e for e in candidates if PurePosixPath(e.filename).parent == directory]
+            canonical = [e for e in candidates if PurePosixPath(e.filename).name.lower() == "conversations.json"]
+            candidates = canonical[:1] or candidates
+            if sum(e.file_size for e in candidates) > MAX_INPUT_BYTES:
+                raise ConversionError("Conversations JSON in ZIP exceeds size limit.")
+            remaining = MAX_INPUT_BYTES
+            chats: list[Chat] = []
+            for entry in candidates:
+                with archive.open(entry) as source:
+                    part = source.read(remaining + 1)
+                remaining -= len(part)
+                if remaining < 0:
+                    raise ConversionError("Decompressed file exceeds size limit.")
+                try:
+                    data = json.loads(part.decode("utf-8-sig"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ConversionError("Invalid UTF-8 JSON export in ZIP.") from exc
+                chats.extend(parse_export(data))
+            return chats
     try:
         data = json.loads(payload.decode("utf-8-sig"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -371,7 +475,7 @@ def convert_chat(chat: Chat, *, leaf: str | None = None,
     models: list[str] = []
     for key, msg in usable.items():
         out_id = stable_ids[key]
-        model = model_override.strip() or msg.model or "deepseek-chat"
+        model = model_override.strip() or msg.model or chat.default_model
         record: dict[str, Any] = {
             "id": out_id,
             "parentId": stable_ids.get(msg.parent_id),
@@ -399,7 +503,7 @@ def convert_chat(chat: Chat, *, leaf: str | None = None,
     output: dict[str, Any] = {
         "chat": {
             "title": chat.title,
-            "models": models or [model_override.strip() or "deepseek-chat"],
+            "models": models or [model_override.strip() or chat.default_model],
             "history": {"currentId": stable_ids[active], "messages": converted},
         },
         "meta": {"tags": []},
@@ -431,6 +535,7 @@ def summarize_chat(chat: Chat, index: int) -> dict[str, Any]:
     chosen = chat.selected_leaf()
     return {
         "index": index,
+        "provider": chat.provider,
         "title": chat.title,
         "created_at": chat.created_at,
         "updated_at": chat.updated_at,

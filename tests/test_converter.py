@@ -106,7 +106,7 @@ class ParseTests(unittest.TestCase):
         with self.assertRaises(ConversionError):
             load_export_bytes(b"{garbage")
         with self.assertRaises(ConversionError):
-            parse_export([{"mapping": {"1": {"message": {"author": {"role": "user"}, "content": {"parts": ["hi"]}}}}}])
+            parse_export([{"unrelated": "data"}])
         with self.assertRaises(ConversionError):
             export_chats([self.chat], [0, 0])
         with self.assertRaises(ConversionError):
@@ -116,6 +116,63 @@ class ParseTests(unittest.TestCase):
         item = {"chat_messages": [{"message_id": "1", "role": "user", "fragments": [
             {"type": "REQUEST", "content": "Here is my report"}, {"type": "FILE", "name": "report.pdf"}]}]}
         chat = parse_export(item)[0]
+        self.assertTrue(any("Attachment" in warning for warning in chat.warnings))
+
+
+def chatgpt_export():
+    def node(key, parent, role, text, **extra):
+        return {"id": key, "parent": parent, "message": {
+            "author": {"role": role}, "content": {"content_type": "text", "parts": [text]},
+            "create_time": 1797240000.5, "recipient": "all", **extra}}
+    return {
+        "conversation_id": "synthetic-gpt", "title": "Synthetic ChatGPT",
+        "create_time": 1797240000.2, "update_time": 1797240300.9,
+        "default_model_slug": "gpt-demo", "current_node": "a",
+        "mapping": {
+            "root": {"id": "root", "parent": None, "message": None},
+            "u": node("u", "root", "user", "Hello"),
+            "hidden": node("hidden", "u", "assistant", "Hidden", metadata={"is_visually_hidden_from_conversation": True}),
+            "tool": node("tool", "hidden", "tool", "Service"),
+            "a": node("a", "tool", "assistant", "Visible A", metadata={"model_slug": "gpt-custom"}),
+            "b": node("b", "u", "assistant", "Visible B"),
+        }}
+
+
+class ChatGPTTests(unittest.TestCase):
+    def test_raw_and_wrapped_tree(self):
+        raw = chatgpt_export()
+        for data in (raw, [raw], {"exporter": "GPT Exporter", "conversation": raw,
+                                 "normalized": {"messages": []}}):
+            chat = parse_export(data)[0]
+            self.assertEqual(chat.provider, "chatgpt")
+            self.assertEqual(chat.created_at, 1797240000)
+            self.assertEqual(chat.updated_at, 1797240300)
+            self.assertEqual(set(chat.messages), {"u", "a", "b"})
+            self.assertEqual(set(chat.leaves()), {"a", "b"})
+            self.assertEqual(chat.selected_leaf(), "a")
+            self.assertEqual(chat.messages["a"].parent_id, "u")
+            result = convert_chat(chat)["chat"]
+            self.assertEqual(set(result["models"]), {"gpt-custom", "gpt-demo"})
+            history = result["history"]
+            self.assertEqual(history["messages"][history["currentId"]]["content"], "Visible A")
+            self.assertEqual(len(history["messages"]), 3)
+            self.assertEqual(convert_chat(chat, model_override="local")["chat"]["models"], ["local"])
+
+    def test_split_zip(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            for i in range(2):
+                chat = chatgpt_export()
+                chat["conversation_id"] += str(i)
+                archive.writestr(f"export/conversations-{i:03}.json", json.dumps([chat]))
+        self.assertEqual(len(load_export_bytes(stream.getvalue())), 2)
+
+    def test_skipped_active_node_and_attachments(self):
+        raw = chatgpt_export()
+        raw["current_node"] = "tool"
+        raw["mapping"]["u"]["message"]["content"]["parts"].append({"content_type": "image_asset_pointer"})
+        chat = parse_export(raw)[0]
+        self.assertEqual(chat.selected_leaf(), "u")
         self.assertTrue(any("Attachment" in warning for warning in chat.warnings))
 
 
